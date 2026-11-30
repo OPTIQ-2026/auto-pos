@@ -54,6 +54,7 @@ DIAMETRE_ATTENDU_UM = 125   # gaine d'une fibre standard
 TOLERANCE_UM = 15           # le bord bas est cherché entre 110 et 140 um sous le bord haut
 SEUIL_HAUT = 3.0            # en dessous, la ligne claire est trop faible pour être mesurée
 SEUIL_BAS = 1.5             # pareil pour la ligne sombre
+ECHECS_AVANT_RECHERCHE = 3  # bord haut perdu sur 3 images de suite : on le recherche dans toute l'image
 
 # recherche des deux lignes du cœur (deux creux sombres de part et d'autre du centre de la fibre)
 COEUR_ZONE_UM = (2, 20)     # chaque ligne est cherchée entre 2 et 20 um du centre de la fibre
@@ -349,11 +350,13 @@ class Suivi:
         y_bas (float or None): Bord bas sur l'image d'avant (px), None si perdu.
         y_coeur (tuple): Lignes du cœur sur l'image d'avant (px), (None, None) si perdues.
         pentes (list): Dernières pentes mesurées.
+        echecs_haut (int): Nombre d'images de suite où le bord haut n'a pas été trouvé.
     """
     y_haut: float = None
     y_bas: float = None
     y_coeur: tuple = (None, None)
     pentes: list = field(default_factory=list)
+    echecs_haut: int = 0
 
 
 def estimer_pente(B, xc, suivi):
@@ -465,9 +468,17 @@ def mesurer_image(img, suivi, t):
         y_coeur=(y_c1, y_c2), c_coeur=c_coeur, coeur_ok=haut_ok and c_coeur >= SEUIL_COEUR,
     )
 
-    # si on perd une ligne, on la recherche partout à l'image suivante
+    # si on perd une ligne, on la recherche partout à l'image suivante.
+    # Le bord haut garde sa dernière position fiable quelques images (une image ratée ne fait pas
+    # tout perdre), puis il est recherché partout : sinon, si la fibre a sauté de plus que
+    # FENETRE_SUIVI_HAUT (déplacement de la platine), on la chercherait au mauvais endroit pour toujours.
     if mesure.haut_ok:
         suivi.y_haut = y_haut
+        suivi.echecs_haut = 0
+    else:
+        suivi.echecs_haut += 1
+        if suivi.echecs_haut >= ECHECS_AVANT_RECHERCHE:
+            suivi.y_haut = None
     suivi.y_bas = y_bas if mesure.bas_ok else None
     suivi.y_coeur = (y_c1, y_c2) if mesure.coeur_ok else (None, None)
     return mesure, I
