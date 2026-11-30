@@ -19,7 +19,10 @@ Déroulement :
 Sécurités : pas maximal par correction, déplacement total limité à DEPLACEMENT_MAX_UM
 depuis la position de départ, aucun mouvement si la mesure n'est pas fiable.
 
-Chaque cycle est enregistré dans stepper/journal/journal_<date>.csv (séparateur ;).
+Chaque cycle (étalonnage compris) est enregistré dans stepper/journal/journal_<date>.csv (séparateur ;)
+avec tous les temps de la chaîne de rétroaction : capture des images utilisées, fin du filtrage,
+décision, début et fin du mouvement (voir la classe Journal). Avec filtrage/mesures/mesures_<date>.csv
+(une ligne par image, même horloge time.time()), on peut reconstruire le retard et la réponse de la platine.
 """
 
 import csv
@@ -101,10 +104,16 @@ def publier_position(platines):
 
 
 def deplacer(platines, axe, um):
-    """Déplacement encadré par shm.mouvement() (etat_stepper), puis publication de la position."""
+    """
+    Déplacement encadré par shm.mouvement() (etat_stepper), puis publication de la position.
+
+    Returns:
+        dict: etat_stepper après le mouvement (t_debut_mouvement, t_fin_mouvement, duree_commande_ms).
+    """
     with shm.mouvement():
         platines.deplacer(axe, um)
     publier_position(platines)
+    return shm.get("etat_stepper")
 
 
 def mesurer(n=NB_MESURES, timeout_s=TIMEOUT_MESURE_S):
@@ -113,13 +122,15 @@ def mesurer(n=NB_MESURES, timeout_s=TIMEOUT_MESURE_S):
     mouvement + STABILISATION_S, non saturées et avec une position fiable.
 
     Returns:
-        tuple: (position px, hauteur de l'image), ou (None, None) si pas assez de mesures à temps.
+        tuple: (position px, hauteur de l'image, infos), ou (None, None, None) si pas assez
+            de mesures à temps. infos = frame_ids utilisés, t_capture de la première et de la
+            dernière image, t_mesure de la dernière, t_mesures_pretes (time.time()).
     """
-    vues, positions, hauteur = set(), [], None
+    vues, utilisees, hauteur = set(), [], None
     debut = time.time()
-    while len(positions) < n:
+    while len(utilisees) < n:
         if time.time() - debut > timeout_s:
-            return None, None
+            return None, None, None
         m = shm.get("mesure_fibre")
         if m is None or m["frame_id"] in vues:
             time.sleep(0.005)
@@ -127,17 +138,89 @@ def mesurer(n=NB_MESURES, timeout_s=TIMEOUT_MESURE_S):
         vues.add(m["frame_id"])
         if m["saturee"] or not shm.mesure_utilisable(m, STABILISATION_S):
             continue
-        y = m[POSITION_ASSERVIE]
-        if y != y:              # nan : mesure pas fiable
+        if m[POSITION_ASSERVIE] != m[POSITION_ASSERVIE]:     # nan : mesure pas fiable
             continue
-        positions.append(y)
+        utilisees.append(m)
         hauteur = m["hauteur_image"]
-    return statistics.median(positions), hauteur
+
+    infos = {
+        "frame_ids": "|".join(str(m["frame_id"]) for m in utilisees),
+        "t_capture_premiere": utilisees[0]["t_capture"],
+        "t_capture_derniere": utilisees[-1]["t_capture"],
+        "t_mesure_derniere": utilisees[-1]["t_mesure"],
+        "t_mesures_pretes": time.time(),
+    }
+    return statistics.median(m[POSITION_ASSERVIE] for m in utilisees), hauteur, infos
 
 
-def etalonner(platines):
+class Journal:
+    """
+    stepper/journal/journal_<date>.csv (séparateur ;), une ligne par cycle, écrite tout de suite.
+    Tous les temps t_... sont en time.time(), la même horloge que les CSV du filtrage.
+
+    Colonnes de temps, dans l'ordre de la chaîne de rétroaction :
+        t_debut_cycle       début de l'attente des mesures
+        t_capture_premiere  capture de la première image utilisée
+        t_capture_derniere  capture de la dernière image utilisée (l'information la plus récente)
+        t_mesure_derniere   fin du filtrage de cette image
+        t_mesures_pretes    les NB_MESURES images sont là, on décide
+        t_debut_mouvement   commande envoyée à la Zaber
+        t_fin_mouvement     la Zaber rend la main (mouvement fini)
+
+    Durées calculées (ms) :
+        attente_mesures_ms    t_mesures_pretes - t_debut_cycle (stabilisation + cadence + filtrage)
+        retard_info_ms        t_mesures_pretes - t_capture_derniere (âge de l'information à la décision)
+        retard_correction_ms  t_fin_mouvement - t_capture_derniere (de la capture à la correction faite)
+        duree_commande_ms     t_fin_mouvement - t_debut_mouvement (série + mouvement)
+        duree_cycle_ms        fin du cycle - t_debut_cycle
+
+    type : "etalonnage" (pas connu de l'étalonnage), "correction" ou "zone_morte" (pas de mouvement).
+    """
+
+    COLONNES = [
+        "type", "axe",
+        "position_px", "cible_px", "erreur_um", "commande_um", "position_platine_um",
+        "frame_ids",
+        "t_debut_cycle", "t_capture_premiere", "t_capture_derniere", "t_mesure_derniere",
+        "t_mesures_pretes", "t_debut_mouvement", "t_fin_mouvement",
+        "attente_mesures_ms", "retard_info_ms", "retard_correction_ms", "duree_commande_ms", "duree_cycle_ms",
+    ]
+
+    def __init__(self):
+        dossier = os.path.join(os.path.dirname(os.path.abspath(__file__)), "journal")
+        os.makedirs(dossier, exist_ok=True)
+        chemin = os.path.join(dossier, time.strftime("journal_%Y%m%d_%H%M%S.csv"))
+        print(f"Journal du stepper : {chemin}")
+        self.fichier = open(chemin, "w", newline="", encoding="utf-8")
+        self.ecrivain = csv.DictWriter(self.fichier, fieldnames=self.COLONNES, delimiter=";", restval="")
+        self.ecrivain.writeheader()
+
+    def ecrire(self, t_debut_cycle, infos=None, etat=None, **valeurs):
+        """Écrit une ligne : valeurs + temps de la mesure (infos) et du mouvement (etat), durées calculées."""
+        fin = time.time()
+        ligne = dict(valeurs, t_debut_cycle=t_debut_cycle, duree_cycle_ms=(fin - t_debut_cycle) * 1000)
+        if infos:
+            ligne.update(infos)
+            ligne["attente_mesures_ms"] = (infos["t_mesures_pretes"] - t_debut_cycle) * 1000
+            ligne["retard_info_ms"] = (infos["t_mesures_pretes"] - infos["t_capture_derniere"]) * 1000
+        if etat:
+            ligne["t_debut_mouvement"] = etat["t_debut_mouvement"]
+            ligne["t_fin_mouvement"] = etat["t_fin_mouvement"]
+            ligne["duree_commande_ms"] = etat["duree_commande_ms"]
+            if infos:
+                ligne["retard_correction_ms"] = (etat["t_fin_mouvement"] - infos["t_capture_derniere"]) * 1000
+        self.ecrivain.writerow(ligne)
+        self.fichier.flush()
+
+    def close(self):
+        self.fichier.close()
+
+
+def etalonner(platines, journal):
     """
     Déplace chaque axe de +PAS_ETALONNAGE_UM puis le ramène, et regarde de combien la fibre bouge.
+    Les pas sont écrits dans le journal (type "etalonnage") : ce sont des échelons connus,
+    utiles pour mesurer la réponse de la platine dans les CSV.
 
     Returns:
         tuple: (axe, px_par_um) de l'axe qui déplace la fibre dans l'image (px_par_um signé).
@@ -145,17 +228,21 @@ def etalonner(platines):
     axes = [AXE_IMPOSE] if AXE_IMPOSE else list(AXES)
     resultats = {}
     for axe in axes:
-        y0, _ = mesurer(timeout_s=30)
-        if y0 is None:
-            raise RuntimeError("Pas de mesure valide pour l'étalonnage (fibre visible ? filtrage lancé ?)")
-        deplacer(platines, axe, PAS_ETALONNAGE_UM)
-        y1, _ = mesurer(timeout_s=30)
-        deplacer(platines, axe, -PAS_ETALONNAGE_UM)
-        if y1 is None:
-            raise RuntimeError(f"Fibre perdue après le déplacement de l'axe {axe} pendant l'étalonnage.")
-        resultats[axe] = (y1 - y0) / PAS_ETALONNAGE_UM
-        print(f"[stepper] étalonnage axe {axe} : {y1 - y0:+.1f} px pour {PAS_ETALONNAGE_UM} µm "
-              f"-> {resultats[axe]:+.3f} px/µm", flush=True)
+        for pas in (PAS_ETALONNAGE_UM, -PAS_ETALONNAGE_UM):
+            debut = time.time()
+            y, _, infos = mesurer(timeout_s=30)
+            if y is None:
+                raise RuntimeError(f"Pas de mesure valide pendant l'étalonnage de l'axe {axe} "
+                                   "(fibre visible ? filtrage lancé ?)")
+            if pas > 0:
+                y0 = y
+            else:
+                resultats[axe] = (y - y0) / PAS_ETALONNAGE_UM
+            etat = deplacer(platines, axe, pas)
+            journal.ecrire(debut, infos, etat, type="etalonnage", axe=axe, position_px=y,
+                           commande_um=pas, position_platine_um=platines.position(axe))
+        print(f"[stepper] étalonnage axe {axe} : {resultats[axe] * PAS_ETALONNAGE_UM:+.1f} px "
+              f"pour {PAS_ETALONNAGE_UM} µm -> {resultats[axe]:+.3f} px/µm", flush=True)
 
     axe = max(resultats, key=lambda a: abs(resultats[a]))
     if abs(resultats[axe]) < 0.05:
@@ -165,34 +252,19 @@ def etalonner(platines):
     return axe, resultats[axe]
 
 
-def ouvrir_journal():
-    """Crée stepper/journal/journal_<date>.csv et renvoie le fichier ouvert."""
-    dossier = os.path.join(os.path.dirname(os.path.abspath(__file__)), "journal")
-    os.makedirs(dossier, exist_ok=True)
-    chemin = os.path.join(dossier, time.strftime("journal_%Y%m%d_%H%M%S.csv"))
-    print(f"Journal du stepper : {chemin}")
-    return open(chemin, "w", newline="", encoding="utf-8")
-
-
 # BOUCLE FERMÉE
 
 def boucle(platines):
     """Étalonnage puis asservissement de la position de la fibre, jusqu'à CTRL+C."""
     publier_position(platines)
-
-    axe, px_par_um = etalonner(platines)
-    depart_um = platines.position(axe)
-
-    fichier = ouvrir_journal()
-    colonnes = ["t", "position_px", "cible_px", "erreur_um", "commande_um",
-                "position_platine_um", "duree_cycle_ms", "duree_commande_ms"]
-    journal = csv.DictWriter(fichier, fieldnames=colonnes, delimiter=";")
-    journal.writeheader()
-
+    journal = Journal()
     try:
+        axe, px_par_um = etalonner(platines, journal)
+        depart_um = platines.position(axe)
+
         while True:
             debut = time.time()
-            y, hauteur = mesurer()
+            y, hauteur, infos = mesurer()
             if y is None:
                 print("[stepper] pas de mesure fiable, aucun mouvement", flush=True)
                 continue
@@ -200,7 +272,7 @@ def boucle(platines):
             cible = CIBLE_PX if CIBLE_PX is not None else hauteur / 2
             erreur_um = (y - cible) / px_par_um          # déplacement qui a amené la fibre là
             commande_um = 0.0
-            duree_commande_ms = None
+            etat = None
 
             if abs(erreur_um) >= ZONE_MORTE_UM:
                 commande_um = -GAIN_BOUCLE * erreur_um
@@ -211,24 +283,19 @@ def boucle(platines):
                     raise RuntimeError(f"Sécurité : la correction emmènerait la platine à {total:+.1f} µm "
                                        f"du départ (max {DEPLACEMENT_MAX_UM} µm). Arrêt.")
 
-                deplacer(platines, axe, commande_um)
-                duree_commande_ms = shm.get("etat_stepper")["duree_commande_ms"]
+                etat = deplacer(platines, axe, commande_um)
 
-            position_platine = platines.position(axe)
-            duree_cycle_ms = (time.time() - debut) * 1000
-            journal.writerow({
-                "t": debut, "position_px": y, "cible_px": cible, "erreur_um": erreur_um,
-                "commande_um": commande_um, "position_platine_um": position_platine,
-                "duree_cycle_ms": duree_cycle_ms, "duree_commande_ms": duree_commande_ms,
-            })
-            fichier.flush()
+            journal.ecrire(debut, infos, etat, type="correction" if etat else "zone_morte", axe=axe,
+                           position_px=y, cible_px=cible, erreur_um=erreur_um, commande_um=commande_um,
+                           position_platine_um=platines.position(axe))
+            retard = f" | retard capture->correction {(etat['t_fin_mouvement'] - infos['t_capture_derniere']) * 1000:5.0f} ms" if etat else ""
             print(f"[stepper] erreur {erreur_um:+7.2f} µm | commande {commande_um:+7.2f} µm | "
-                  f"cycle {duree_cycle_ms:6.0f} ms", flush=True)
+                  f"cycle {(time.time() - debut) * 1000:5.0f} ms{retard}", flush=True)
 
-            if commande_um == 0.0:
+            if etat is None:
                 time.sleep(ATTENTE_CYCLE_S)
     finally:
-        fichier.close()
+        journal.close()
 
 
 def main():
