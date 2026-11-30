@@ -92,6 +92,7 @@ class LecteurVideo:
         if self.fps <= 0:
             self.fps = 30.0
         self.attente_ms = int(1000 / self.fps)
+        self.nb_lues = 0   # images lues depuis l'ouverture (continue même quand on revient au début)
         nb_images = int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT))
         print(f"Vidéo ouverte : {nb_images} images à {self.fps:.1f} images/s")
 
@@ -115,7 +116,19 @@ class LecteurVideo:
             return None
         if frame.ndim == 3:
             frame = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        self.nb_lues += 1
         return frame
+
+    def get_image_horodatee(self):
+        """
+        Comme CameraPeak.get_image_horodatee : (image, infos), avec un temps tiré de la cadence de la vidéo.
+
+        Returns:
+            tuple: (image ou None à la fin, {"t_camera": s, "frame_id_camera": numéro d'image lue}).
+        """
+        frame = self.get_image()
+        n = self.nb_lues - 1
+        return frame, {"t_camera": n / self.fps, "frame_id_camera": n}
 
     def close(self):
         """Ferme la vidéo."""

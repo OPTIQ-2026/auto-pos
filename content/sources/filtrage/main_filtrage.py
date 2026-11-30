@@ -3,12 +3,22 @@ main_filtrage.py
 
 Mesure en direct de la fibre à partir des images publiées par la caméra dans la SHM.
 
-Pour chaque nouvelle image : mesurer_image() (filtrage.py), puis écriture de mesure_fibre :
+On traite toujours l'image la plus récente : si le filtrage est plus lent que la caméra,
+les images intermédiaires sont sautées (comptées dans nb_images_sautees) au lieu de prendre du retard.
+
+Pour chaque image traitée, écriture de mesure_fibre :
     {
-        "frame_id", "t",
-        "diametre_um", "coeur_um", "decentrage_um",   # nan si la mesure n'est pas fiable
-        "pente",
+        # résultats (nan si la mesure n'est pas fiable)
+        "diametre_um", "coeur_um", "decentrage_um", "pente",
         "haut_ok", "diametre_ok", "coeur_ok",
+
+        # temps (time.time(), horloge commune à tous les processus)
+        "frame_id", "t", "t_capture", "t_mesure",
+        "latence_ms",              # de la capture (t_capture) à la publication de la mesure
+        "duree_traitement_ms",     # durée de mesurer_image seule
+        "nb_images_sautees",       # images non traitées depuis la mesure précédente
+        "nb_images_sautees_total",
+        "saturee",                 # recopié de l'image : mesure douteuse si True
     }
 
 filtrage.py reste utilisable seul (python filtrage.py) pour les tests et l'enregistrement de positions.csv.
@@ -17,19 +27,21 @@ filtrage.py reste utilisable seul (python filtrage.py) pour les tests et l'enreg
 import time
 
 import cv2
+import numpy as np
 
 import filtrage_to_shm_header as shm
 from filtrage import UM_PAR_PIXEL, Suivi, dessiner_vue, mesurer_image
 
 
-AFFICHAGE = True        # fenêtre de contrôle (image + profil) ; 'q' pour arrêter
-ATTENTE_S = 0.002       # pause quand aucune nouvelle image n'est arrivée
+AFFICHAGE = True            # fenêtre de contrôle (image + profil) ; 'q' pour arrêter
+AFFICHER_TOUTES_LES = 5     # n'afficher qu'une image traitée sur N (cv2.imshow coûte du temps)
+ATTENTE_S = 0.002           # pause quand aucune nouvelle image n'est arrivée
+BILAN_TOUTES_LES = 100      # bilan des temps dans la console toutes les N images traitées
 
 
-def en_dict(mesure, frame_id):
-    """Convertit une Mesure en dict simple (float / bool Python) pour la SHM."""
+def resultats(mesure):
+    """Résultats d'une Mesure en float / bool Python (en µm) pour la SHM."""
     return {
-        "frame_id": frame_id,
         "t": float(mesure.t),
         "diametre_um": float(mesure.diametre_px * UM_PAR_PIXEL),
         "coeur_um": float(mesure.coeur_px * UM_PAR_PIXEL),
@@ -41,12 +53,22 @@ def en_dict(mesure, frame_id):
     }
 
 
+def afficher_bilan(durees, latences, nb_sautees):
+    """Affiche dans la console la durée de traitement, la latence et les images sautées."""
+    print(f"[filtrage] traitement {np.mean(durees):5.1f} ms (max {np.max(durees):5.1f}) | "
+          f"latence {np.mean(latences):5.1f} ms (max {np.max(latences):5.1f}) | "
+          f"sautées {nb_sautees} sur les {len(durees) + nb_sautees} dernières images", flush=True)
+
+
 def main():
     print("Lancement du filtrage")
     print(f"Échelle : {UM_PAR_PIXEL:.4f} µm par pixel")
 
     suivi = Suivi()
-    dernier_id = -1     # valeur initiale de frame_id : aucune image publiée
+    dernier_id = -1         # valeur initiale de frame_id : aucune image publiée
+    nb_traitees = 0
+    nb_sautees_total = 0
+    durees, latences, nb_sautees_bilan = [], [], 0
 
     try:
         while True:
@@ -56,14 +78,42 @@ def main():
 
             # L'id contenu dans camera_frame fait foi (la caméra a pu publier une image
             # plus récente entre les deux lectures ; on traite alors directement celle-là).
-            frame_id, t, img = shm.get("camera_frame")
+            frame = shm.get("camera_frame")
+            frame_id = frame["frame_id"]
+            nb_sautees = max(frame_id - dernier_id - 1, 0) if dernier_id >= 0 else 0
+            nb_sautees_total += nb_sautees
             dernier_id = frame_id
 
-            mesure, I = mesurer_image(img, suivi, t)
-            shm.set("mesure_fibre", en_dict(mesure, frame_id))
+            t = frame["t_camera"] if frame["t_camera"] is not None else frame["t_reception"]
+            debut = time.perf_counter()
+            mesure, I = mesurer_image(frame["image"], suivi, t)
+            duree_ms = (time.perf_counter() - debut) * 1000
 
-            if AFFICHAGE:
-                cv2.imshow("filtrage | image + profil", dessiner_vue(img, I, mesure))
+            t_mesure = time.time()
+            latence_ms = (t_mesure - frame["t_capture"]) * 1000
+
+            shm.set("mesure_fibre", {
+                **resultats(mesure),
+                "frame_id": frame_id,
+                "t_capture": frame["t_capture"],
+                "t_mesure": t_mesure,
+                "latence_ms": latence_ms,
+                "duree_traitement_ms": duree_ms,
+                "nb_images_sautees": nb_sautees,
+                "nb_images_sautees_total": nb_sautees_total,
+                "saturee": frame["saturee"],
+            })
+
+            nb_traitees += 1
+            durees.append(duree_ms)
+            latences.append(latence_ms)
+            nb_sautees_bilan += nb_sautees
+            if nb_traitees % BILAN_TOUTES_LES == 0:
+                afficher_bilan(durees, latences, nb_sautees_bilan)
+                durees, latences, nb_sautees_bilan = [], [], 0
+
+            if AFFICHAGE and nb_traitees % AFFICHER_TOUTES_LES == 0:
+                cv2.imshow("filtrage | image + profil", dessiner_vue(frame["image"], I, mesure))
                 if cv2.waitKey(1) & 0xFF == ord("q"):
                     break
     finally:

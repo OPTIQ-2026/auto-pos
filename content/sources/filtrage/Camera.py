@@ -20,6 +20,8 @@ class CameraPeak:
             raise RuntimeError("Aucune caméra trouvée ")
         self.dev = dm.Devices()[index].OpenDevice(ids_peak.DeviceAccessType_Control)
         self.nm = self.dev.RemoteDevice().NodeMaps()[0]   # paramètres caméra
+        self.exposition_ms = None                         # valeurs réellement appliquées
+        self.gain = None
 
         # Niveaux de gris 8 bits si la caméra le propose
         try:
@@ -59,7 +61,8 @@ class CameraPeak:
             node.SetValue(us)
         else:
             print("[info] ExposureTime non modifiable, valeur actuelle conservée")
-        return node.Value() / 1e3                         # valeur appliquée [ms]
+        self.exposition_ms = node.Value() / 1e3           # valeur appliquée [ms]
+        return self.exposition_ms
 
     def set_gain(self, g):
         def faire():
@@ -69,6 +72,7 @@ class CameraPeak:
                 pass
             node = self.nm.FindNode("Gain")               # 1.0 = pas d'amplification
             node.SetValue(min(max(g, node.Minimum()), node.Maximum()))
+            self.gain = node.Value()                      # valeur appliquée
         self._essayer(faire, "Gain")
 
     # acquisition
@@ -80,12 +84,33 @@ class CameraPeak:
 
     def get_image(self, timeout_ms=2000):
         """Image suivante -> tableau numpy 2D (hauteur, largeur), uint8."""
+        return self.get_image_horodatee(timeout_ms)[0]
+
+    def get_image_horodatee(self, timeout_ms=2000):
+        """
+        Image suivante avec les infos du buffer, lues avant de rendre le buffer à la caméra.
+
+        Returns:
+            tuple: (image uint8 2D, infos) avec infos = {
+                "t_camera": horodatage matériel en s (horloge de la caméra), None si indisponible,
+                "frame_id_camera": numéro d'image de la caméra (un trou = image perdue), None si indisponible,
+            }
+        """
         buf = self.ds.WaitForFinishedBuffer(timeout_ms)
+        infos = {"t_camera": None, "frame_id_camera": None}
+        try:
+            infos["t_camera"] = buf.Timestamp_ns() * 1e-9
+        except Exception:
+            pass
+        try:
+            infos["frame_id_camera"] = int(buf.FrameID())
+        except Exception:
+            pass
         img = ids_peak_ipl_extension.BufferToImage(buf)
         img = img.ConvertTo(ids_peak_ipl.PixelFormat(ids_peak_ipl.PixelFormatName_Mono8))
         arr = img.get_numpy_2D().copy()                   # copie avant de rendre le buffer
         self.ds.QueueBuffer(buf)
-        return arr
+        return arr, infos
 
     def close(self):
         try:

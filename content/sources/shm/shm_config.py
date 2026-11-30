@@ -59,7 +59,10 @@ SHARED_VARIABLES = {
         "size": 1024,
     },
 
-    # Dernière image : tuple (frame_id, t en s, image numpy uint8 2D).
+    # Dernière image : dict (voir main_camera.py)
+    #   frame_id, frame_id_camera, t_camera, t_reception, t_capture,
+    #   exposure_ms, gain, saturee, nb_perdues_camera, image (numpy uint8 2D).
+    # Les temps t_reception / t_capture sont en time.time() : horloge commune à tous les processus.
     # Mono8 1920x1200 ≈ 2,3 Mo une fois sérialisée.
     "camera_frame": {
         "initial_value": None,
@@ -68,10 +71,28 @@ SHARED_VARIABLES = {
 
     # Filtrage -> interface / stepper
 
-    # Dernière mesure : dict (frame_id, t, diametre_um, coeur_um, decentrage_um, pente, ...).
+    # Dernière mesure : dict (voir main_filtrage.py)
+    #   résultats : diametre_um, coeur_um, decentrage_um, pente, haut_ok, diametre_ok, coeur_ok
+    #   temps     : frame_id, t_capture, t_mesure, latence_ms, duree_traitement_ms,
+    #               nb_images_sautees, nb_images_sautees_total
     "mesure_fibre": {
         "initial_value": None,
         "size": DEFAULT_SHM_SIZE,
+    },
+
+    # Stepper -> filtrage / interface
+
+    # État des platines Zaber (temps en time.time()).
+    # Une mesure n'est utilisable pour corriger la position que si
+    #   mesure["t_capture"] > t_fin_mouvement + temps de stabilisation.
+    "etat_stepper": {
+        "initial_value": {
+            "en_mouvement": False,
+            "t_debut_mouvement": None,
+            "t_fin_mouvement": None,
+            "duree_commande_ms": None,
+        },
+        "size": 4096,
     },
 
 }
