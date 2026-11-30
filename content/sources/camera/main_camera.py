@@ -19,6 +19,7 @@ class Camera:
         height: Hauteur des images, en pixels (connue après `connect`).
         running: `True` pendant que la vidéo tourne.
     """
+    
 
     def __init__(self, exposure_ms: float = 5.0, gain: float = 1.0, frame_rate: float = 10.0,
                  black_level: float = 0.0, contrast: float = 1.0) -> None:
