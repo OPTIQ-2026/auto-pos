@@ -1,0 +1,31 @@
+# Configuration de la documentation (Zensical)
+#   installation : pip install zensical mkdocstrings-python
+#   aperçu       : zensical serve   (puis ouvrir http://localhost:8000)
+#   site final   : zensical build   (écrit dans le dossier site/)
+
+[project]
+site_name = "Mesure du diamètre d'une fibre optique"
+docs_dir = "docs"
+nav = [
+  { "Accueil" = "index.md" },
+  { "filtrage.py" = "filtrage.md" },
+  { "etalonnage.py" = "etalonnage.md" },
+]
+
+[project.theme]
+language = "fr"
+
+# documentation tirée des docstrings du code
+[project.plugins.mkdocstrings.handlers.python]
+paths = ["."]   # filtrage.py est à la racine du projet
+
+[project.plugins.mkdocstrings.handlers.python.options]
+docstring_style = "google"      # sections Args:, Returns:, Raises:, Attributes:
+# dans "Returns:", le mot avant les deux-points est le type (ex. "tuple: (y, contraste) ...")
+docstring_options = { returns_named_value = false, returns_multiple_items = false }
+members_order = "source"        # même ordre que dans le fichier
+show_source = true              # bouton pour voir le code de chaque fonction
+show_signature_annotations = true
+separate_signature = true
+show_root_heading = true
+heading_level = 1
