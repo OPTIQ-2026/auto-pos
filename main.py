@@ -19,6 +19,7 @@ PROGRAMS = {
     "camera": SOURCES_DIRECTORY / "camera" / "main_camera.py",
     "stepper": SOURCES_DIRECTORY / "stepper" / "main_stepper.py",
     "interface": SOURCES_DIRECTORY / "interface" / "main_interface.py",
+    "filtrage": SOURCES_DIRECTORY / "filtrage" / "main_filtrage.py",
 }
 
 # Active child processes
@@ -182,7 +183,7 @@ def cleanup_shm():
 def main():
     parser = argparse.ArgumentParser(description="Central manager for project programs.")
 
-    parser.add_argument("programs", nargs="+", help="Programs to launch: camera, stepper, interface")
+    parser.add_argument("programs", nargs="+", help="Programs to launch: camera, stepper, interface, filtrage")
 
     args = parser.parse_args()
 

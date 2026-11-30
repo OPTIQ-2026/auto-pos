@@ -50,4 +50,28 @@ SHARED_VARIABLES = {
         "size": DEFAULT_SHM_SIZE,
     },
 
+    # Caméra -> filtrage
+
+    # Numéro de la dernière image publiée (-1 : aucune image encore).
+    # Petite variable que le filtrage surveille pour ne relire l'image que si elle a changé.
+    "frame_id": {
+        "initial_value": -1,
+        "size": 1024,
+    },
+
+    # Dernière image : tuple (frame_id, t en s, image numpy uint8 2D).
+    # Mono8 1920x1200 ≈ 2,3 Mo une fois sérialisée.
+    "camera_frame": {
+        "initial_value": None,
+        "size": 4 * DEFAULT_SHM_SIZE,
+    },
+
+    # Filtrage -> interface / stepper
+
+    # Dernière mesure : dict (frame_id, t, diametre_um, coeur_um, decentrage_um, pente, ...).
+    "mesure_fibre": {
+        "initial_value": None,
+        "size": DEFAULT_SHM_SIZE,
+    },
+
 }
