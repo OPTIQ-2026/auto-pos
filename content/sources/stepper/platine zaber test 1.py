@@ -1,5 +1,8 @@
+import threading
+import time
+
 from zaber_motion import Units
-from zaber_motion.binary import Connection, BinarySettings, threading
+from zaber_motion.binary import Connection, BinarySettings
 
 #  RÉGLAGES (arrete de croire que c'est h24 port 5)
 PORT = "COM6"

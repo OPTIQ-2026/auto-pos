@@ -12,6 +12,12 @@ Pour chaque image traitée, écriture de mesure_fibre :
         "diametre_um", "coeur_um", "decentrage_um", "pente",
         "haut_ok", "diametre_ok", "coeur_ok",
 
+        # position dans l'image (lignes de l'image, à la colonne du centre ; nan si pas fiable)
+        "y_haut_px", "y_bas_px",
+        "y_centre_px",          # centre de la fibre (milieu des deux bords)
+        "y_coeur_centre_px",    # centre du cœur (milieu des deux lignes du cœur)
+        "hauteur_image",
+
         # temps (time.time(), horloge commune à tous les processus)
         "frame_id", "t", "t_capture", "t_mesure",
         "latence_ms",              # de la capture (t_capture) à la publication de la mesure
@@ -19,28 +25,42 @@ Pour chaque image traitée, écriture de mesure_fibre :
         "nb_images_sautees",       # images non traitées depuis la mesure précédente
         "nb_images_sautees_total",
         "saturee",                 # recopié de l'image : mesure douteuse si True
+        "pendant_mouvement",       # image prise pendant / juste après un mouvement de la platine
     }
+
+Toutes les mesures sont aussi enregistrées dans filtrage/mesures/mesures_<date>.csv (séparateur ;),
+une ligne par image, écrite tout de suite (rien n'est perdu si le programme est arrêté brutalement).
+
+Quand la platine bouge, la fibre peut sauter de plus que les fenêtres de suivi de filtrage.py :
+le suivi est alors remis à zéro (recherche dans toute l'image) pour les images prises pendant
+le mouvement et jusqu'à MARGE_APRES_MOUVEMENT_S après.
 
 filtrage.py reste utilisable seul (python filtrage.py) pour les tests et l'enregistrement de positions.csv.
 """
 
+import csv
+import os
 import time
 
 import cv2
 import numpy as np
 
 import filtrage_to_shm_header as shm
-from filtrage import UM_PAR_PIXEL, Suivi, dessiner_vue, mesurer_image
+from filtrage import DOSSIER, UM_PAR_PIXEL, Suivi, dessiner_vue, mesurer_image
 
 
 AFFICHAGE = True            # fenêtre de contrôle (image + profil) ; 'q' pour arrêter
 AFFICHER_TOUTES_LES = 5     # n'afficher qu'une image traitée sur N (cv2.imshow coûte du temps)
 ATTENTE_S = 0.002           # pause quand aucune nouvelle image n'est arrivée
 BILAN_TOUTES_LES = 100      # bilan des temps dans la console toutes les N images traitées
+ENREGISTRER_CSV = True
+MARGE_APRES_MOUVEMENT_S = 0.1   # suivi remis à zéro jusqu'à 0,1 s après la fin d'un mouvement
 
 
-def resultats(mesure):
-    """Résultats d'une Mesure en float / bool Python (en µm) pour la SHM."""
+def resultats(mesure, hauteur_image):
+    """Résultats d'une Mesure en float / bool Python (µm et px) pour la SHM."""
+    y_centre = (mesure.y_haut + mesure.y_bas) / 2 if mesure.bas_ok else np.nan
+    y_coeur = (mesure.y_coeur[0] + mesure.y_coeur[1]) / 2 if mesure.coeur_ok else np.nan
     return {
         "t": float(mesure.t),
         "diametre_um": float(mesure.diametre_px * UM_PAR_PIXEL),
@@ -50,7 +70,30 @@ def resultats(mesure):
         "haut_ok": bool(mesure.haut_ok),
         "diametre_ok": bool(mesure.bas_ok),
         "coeur_ok": bool(mesure.coeur_ok),
+        "y_haut_px": float(mesure.y_haut) if mesure.haut_ok else np.nan,
+        "y_bas_px": float(mesure.y_bas) if mesure.bas_ok else np.nan,
+        "y_centre_px": float(y_centre),
+        "y_coeur_centre_px": float(y_coeur),
+        "hauteur_image": int(hauteur_image),
     }
+
+
+def pendant_mouvement(frame):
+    """True si l'image a été prise pendant un mouvement de la platine ou juste après."""
+    etat = shm.get("etat_stepper")
+    if etat["en_mouvement"]:
+        return True
+    t_fin = etat["t_fin_mouvement"]
+    return t_fin is not None and frame["t_capture"] < t_fin + MARGE_APRES_MOUVEMENT_S
+
+
+def ouvrir_csv():
+    """Crée filtrage/mesures/mesures_<date>.csv et renvoie le fichier ouvert."""
+    dossier = os.path.join(DOSSIER, "mesures")
+    os.makedirs(dossier, exist_ok=True)
+    chemin = os.path.join(dossier, time.strftime("mesures_%Y%m%d_%H%M%S.csv"))
+    print(f"Enregistrement des mesures dans {chemin}")
+    return open(chemin, "w", newline="", encoding="utf-8")
 
 
 def afficher_bilan(durees, latences, nb_sautees):
@@ -69,6 +112,7 @@ def main():
     nb_traitees = 0
     nb_sautees_total = 0
     durees, latences, nb_sautees_bilan = [], [], 0
+    fichier, ecrivain = (ouvrir_csv() if ENREGISTRER_CSV else None), None
 
     try:
         while True:
@@ -84,6 +128,11 @@ def main():
             nb_sautees_total += nb_sautees
             dernier_id = frame_id
 
+            # la fibre a pu bouger de plus que les fenêtres de suivi : on la recherche partout
+            bouge = pendant_mouvement(frame)
+            if bouge:
+                suivi = Suivi()
+
             t = frame["t_camera"] if frame["t_camera"] is not None else frame["t_reception"]
             debut = time.perf_counter()
             mesure, I = mesurer_image(frame["image"], suivi, t)
@@ -92,8 +141,8 @@ def main():
             t_mesure = time.time()
             latence_ms = (t_mesure - frame["t_capture"]) * 1000
 
-            shm.set("mesure_fibre", {
-                **resultats(mesure),
+            ligne = {
+                **resultats(mesure, frame["image"].shape[0]),
                 "frame_id": frame_id,
                 "t_capture": frame["t_capture"],
                 "t_mesure": t_mesure,
@@ -102,7 +151,16 @@ def main():
                 "nb_images_sautees": nb_sautees,
                 "nb_images_sautees_total": nb_sautees_total,
                 "saturee": frame["saturee"],
-            })
+                "pendant_mouvement": bouge,
+            }
+            shm.set("mesure_fibre", ligne)
+
+            if fichier is not None:
+                if ecrivain is None:
+                    ecrivain = csv.DictWriter(fichier, fieldnames=list(ligne), delimiter=";")
+                    ecrivain.writeheader()
+                ecrivain.writerow(ligne)
+                fichier.flush()
 
             nb_traitees += 1
             durees.append(duree_ms)
@@ -117,6 +175,8 @@ def main():
                 if cv2.waitKey(1) & 0xFF == ord("q"):
                     break
     finally:
+        if fichier is not None:
+            fichier.close()
         if AFFICHAGE:
             cv2.destroyAllWindows()
 

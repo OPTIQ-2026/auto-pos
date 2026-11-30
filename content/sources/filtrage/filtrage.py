@@ -28,7 +28,7 @@ import numpy as np
 DOSSIER = os.path.dirname(os.path.abspath(__file__))  # les fichiers sont lus/écrits à côté du script
 
 # source des images
-VIDEO = "test-video-1.avi"   # mettre None pour utiliser la caméra
+VIDEO = None                 # None = caméra IDS ; "test-video-1.avi" pour tester sur une vidéo
 EXPOSITION_MS = 10.0         # utilisé seulement avec la caméra
 GAIN = 1.0
 

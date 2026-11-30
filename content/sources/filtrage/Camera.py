@@ -2,17 +2,28 @@
 Tâche 1 — Acquisition live avec une caméra IDS (uEye CP) via IDS peak.
 Installer : IDS peak (extended setup), puis
             pip install ids_peak ids_peak_ipl opencv-python numpy
-Touches : '+' / '-' exposition, 'q' quitter.
+
+python Camera.py        : affichage live. Touches : '+' / '-' exposition, 'q' quitter.
+python Camera.py --shm  : publie chaque image dans la SHM (lancé par main.py pour "camera").
 """
+import sys
+import time
+
 import numpy as np
 import cv2
-from ids_peak import ids_peak
-from ids_peak_ipl import ids_peak_ipl
-from ids_peak import ids_peak_ipl_extension
+
+try:
+    from ids_peak import ids_peak
+    from ids_peak_ipl import ids_peak_ipl
+    from ids_peak import ids_peak_ipl_extension
+except ImportError:      # permet le mode vidéo (VIDEO dans filtrage.py) sur un PC sans IDS peak
+    ids_peak = None
 
 
 class CameraPeak:
     def __init__(self, index=0):
+        if ids_peak is None:
+            raise ImportError("IDS peak n'est pas installé (pip install ids_peak ids_peak_ipl).")
         ids_peak.Library.Initialize()
         dm = ids_peak.DeviceManager.Instance()
         dm.Update()
@@ -125,7 +136,92 @@ class CameraPeak:
             ids_peak.Library.Close()
 
 
-if __name__ == "__main__":
+def diffuser_dans_shm():
+    """
+    Publie chaque image de la caméra (ou de la vidéo VIDEO de filtrage.py) dans la SHM :
+    d'abord camera_frame (dict), puis frame_id. Le filtrage et l'interface lisent ces variables.
+
+    camera_frame = {
+        "frame_id":          numéro publié par ce programme (0, 1, 2, ...),
+        "frame_id_camera":   numéro donné par la caméra (un trou = image perdue par la caméra),
+        "t_camera":          horodatage matériel de la caméra (s, horloge de la caméra),
+        "t_reception":       time.time() quand l'image est arrivée sur le PC,
+        "t_capture":         estimation du début d'exposition, en time.time(),
+        "exposure_ms":       exposition appliquée (None pour une vidéo),
+        "gain":              gain appliqué (None pour une vidéo),
+        "saturee":           True si au moins un pixel vaut 255,
+        "nb_perdues_camera": total des images perdues par la caméra depuis le lancement,
+        "image":             numpy uint8 2D,
+    }
+
+    t_capture = t_reception - exposition. Le vrai début d'exposition est un peu plus tôt
+    (il manque le transfert USB) : le temps de stabilisation du stepper doit couvrir cette marge.
+    La vidéo est relue en boucle pour que le système tourne en continu pendant les tests.
+    """
+    import filtrage_to_shm_header as shm
+    from filtrage import VIDEO, LecteurVideo, ouvrir_source
+
+    print("Lancement de la camera")
+
+    source = ouvrir_source(VIDEO)
+    est_video = isinstance(source, LecteurVideo)
+
+    frame_id = 0
+    dernier_id_camera = None
+    nb_perdues = 0
+    try:
+        source.start()
+        shm.set("camera_state", True)
+
+        while True:
+            img, infos = source.get_image_horodatee()
+            t_reception = time.time()
+
+            if img is None:
+                if est_video:
+                    source.revenir_au_debut()       # fin de la vidéo : on recommence
+                    continue
+                raise RuntimeError("La caméra n'a pas renvoyé d'image.")
+
+            # images perdues par la caméra (trou dans sa numérotation)
+            id_camera = infos["frame_id_camera"]
+            if id_camera is not None and dernier_id_camera is not None and id_camera > dernier_id_camera + 1:
+                nb_perdues += id_camera - dernier_id_camera - 1
+            dernier_id_camera = id_camera
+
+            exposure_ms = None if est_video else source.exposition_ms
+            t_capture = t_reception - (exposure_ms or 0) / 1000
+
+            # L'image d'abord, le numéro ensuite : quand le filtrage voit un nouveau
+            # frame_id, l'image correspondante est déjà dans camera_frame.
+            shm.set("camera_frame", {
+                "frame_id": frame_id,
+                "frame_id_camera": id_camera,
+                "t_camera": infos["t_camera"],
+                "t_reception": t_reception,
+                "t_capture": t_capture,
+                "exposure_ms": exposure_ms,
+                "gain": None if est_video else source.gain,
+                "saturee": bool(img.max() >= 255),
+                "nb_perdues_camera": nb_perdues,
+                "image": img,
+            })
+            shm.set("frame_id", frame_id)
+            frame_id += 1
+
+            if est_video:
+                time.sleep(source.attente_ms / 1000)   # cadence de la vidéo
+
+    finally:
+        try:
+            shm.set("camera_state", False)
+        except Exception:
+            pass
+        source.close()
+
+
+def affichage_live():
+    """Affichage live de la caméra IDS, '+' / '-' pour l'exposition, 'q' pour quitter."""
     cam = CameraPeak()
     expo = cam.set_exposure(10.0)          # ms — mets la valeur trouvée dans le Cockpit
     cam.set_gain(1.0)
@@ -149,3 +245,10 @@ if __name__ == "__main__":
     finally:
         cam.close()
         cv2.destroyAllWindows()
+
+
+if __name__ == "__main__":
+    if "--shm" in sys.argv:
+        diffuser_dans_shm()
+    else:
+        affichage_live()

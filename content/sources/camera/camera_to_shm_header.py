@@ -3,15 +3,16 @@ camera_to_shm_header.py
 
 Interface de communication entre les programmes.
 
-Les variables déclarées dans shm_config.SHARED_VARIABLES passent par la mémoire partagée.
-Les autres (les EXEMPLES ci-dessous) restent locales à ce processus.
+Les variables ci-dessous sont des EXEMPLES.
+Chacun doit y déclarer ses propres variables globales destinées à être échangées avec les autres programmes.
+
+Plus tard on se chargera de ne modifier que les fonctions en bas du fichier pour communiquer avec le shm.
 """
 
 
 # SECTION 0 : SHM Interface Import
 
 from shm.shm_manager import _read, _write
-from shm.shm_config import SHARED_VARIABLES
 
 
 # SECTION 1 : VARIABLES QUI SERONT A PARTAGER (EXEMPLES)
@@ -28,34 +29,27 @@ image_height = 1080
 # EXEMPLE : Etat d'acquisition de la caméra
 camera_running = False
 
-# Variables réellement échangées via la SHM (voir shm_config.py) :
-#   camera_state  : True pendant l'acquisition
-#   frame_id      : numéro de la dernière image publiée
-#   camera_frame  : (frame_id, t, image)
+# EXEMPLE : Numéro de la dernière image acquise
+frame_id = 0
 
 
-# SECTION 2 : Fonctions d'accès (SHM si la variable y est déclarée, sinon locale)
+# SECTION 2 : Fonctions à accès (pour l'instant en local et plus tard au shm)
 
 def get(nom_variable):
-    """Retourne la valeur d'une variable (lue dans la SHM si elle y est déclarée)."""
-
-    if nom_variable in SHARED_VARIABLES:
-        return _read(nom_variable)
+    """Retourne la valeur d'une variable globale."""
 
     if nom_variable not in globals():
         raise NameError(f"Variable inconnue : {nom_variable}")
 
     return globals()[nom_variable]
+    # return _read(nom_variable)
 
 
 def set(nom_variable, new_value):
-    """Modifie la valeur d'une variable (écrite dans la SHM si elle y est déclarée)."""
-
-    if nom_variable in SHARED_VARIABLES:
-        _write(nom_variable, new_value)
-        return
+    """Modifie la valeur d'une variable globale."""
 
     if nom_variable not in globals():
         raise NameError(f"Variable inconnue : {nom_variable}")
 
     globals()[nom_variable] = new_value
+    # _write(nom_variable, new_value)
