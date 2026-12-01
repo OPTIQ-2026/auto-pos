@@ -14,7 +14,7 @@ with Connection.open_serial_port(PORT) as connexion:
     platine_x = appareils[0]
     platine_y = appareils[1]
     
-        # --- Limites de déplacement (en mm) ---
+        # Limite
     X_MIN, X_MAX = 2.0, 20.0
     Y_MIN, Y_MAX = 2.0, 20.0
 
@@ -23,7 +23,7 @@ with Connection.open_serial_port(PORT) as connexion:
     platine_y.settings.set(BinarySettings.MINIMUM_POSITION, Y_MIN, Units.LENGTH_MILLIMETRES)
     platine_y.settings.set(BinarySettings.MAXIMUM_POSITION, Y_MAX, Units.LENGTH_MILLIMETRES)
 
-    # Relecture pour vérifier
+    # Relecture pour vérifier la pos 
     for nom, p in (("X", platine_x), ("Y", platine_y)):
         mini = p.settings.get(BinarySettings.MINIMUM_POSITION, Units.LENGTH_MILLIMETRES)
         maxi = p.settings.get(BinarySettings.MAXIMUM_POSITION, Units.LENGTH_MILLIMETRES)
@@ -45,7 +45,7 @@ with Connection.open_serial_port(PORT) as connexion:
     #platine_y.move_absolute(15, Units.LENGTH_MILLIMETRES)
     #print("Déplacement absolu terminé")
     
-        # --- Aller à une position cible (en mm) ---
+        # target voir acquisition de la pos a integrer ici
     CIBLE_X = 15.0   # entre 0 et 25
     CIBLE_Y = 10.0   # entre 0 et 25
 
@@ -56,12 +56,12 @@ with Connection.open_serial_port(PORT) as connexion:
     y = platine_y.get_position(Units.LENGTH_MILLIMETRES)
     print(f"Position atteinte : X = {x:.3f} mm, Y = {y:.3f} mm")
 
-    # Déplacement relatif (a voir ici pour le repositionnement en fonction de la camera je pense)
+    # Déplacement relatif (a voir ici pour le correction de la pos en fonction de la camera je pense)
     platine_x.move_relative(0.2, Units.LENGTH_MILLIMETRES)
     platine_y.move_relative(0.2, Units.LENGTH_MILLIMETRES)
     print("Déplacement relatif terminé")
 
-    # Lecture de la position
+    # Lecture de la position encore
     x = platine_x.get_position(Units.LENGTH_MILLIMETRES)
     y = platine_y.get_position(Units.LENGTH_MILLIMETRES)
     print(f"Position finale : X = {x:.3f} mm, Y = {y:.3f} mm")
