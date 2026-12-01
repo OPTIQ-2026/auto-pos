@@ -13,6 +13,8 @@ Plus tard on se chargera de ne modifier que les fonctions en bas du fichier pour
 # SECTION 0 : SHM Interface Import
 
 from shm.shm_manager import _read, _write
+import numpy as np
+import time
 
 
 # SECTION 1 : VARIABLES QUI SERONT A PARTAGER (EXEMPLES)
