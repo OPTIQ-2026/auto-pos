@@ -1,12 +1,15 @@
 """
 Mesure du diamètre d'une fibre optique avec la caméra IDS ou une vidéo .avi.
 
-Sur l'image, le bord haut de la fibre est une ligne claire, le bord bas une ligne sombre,
-et le cœur donne deux lignes sombres plus faibles au milieu.
+Aspect des bords (ASPECT_BORDS) :
+    "marches" (caméra du banc) : fond clair, chaque bord est une marche nette (clair -> sombre
+              en haut, sombre -> clair en bas). On cherche les bords sur la dérivée du profil.
+    "lignes"  (vidéo test) : le bord haut est une ligne claire, le bord bas une ligne sombre.
+Dans les deux cas le cœur donne deux lignes sombres plus faibles au milieu (cherchées sur le DoG).
 
 Pour chaque image :
 
-1. filtre DoG pour enlever le fond
+1. filtre DoG pour enlever le fond (et dérivée verticale pour les bords en "marches")
 2. profil d'intensité I(y), corrigé de l'inclinaison de la fibre
 3. position des deux bords et des deux lignes du cœur
 4. diamètre, taille du cœur et décentrage
@@ -29,18 +32,22 @@ DOSSIER = os.path.dirname(os.path.abspath(__file__))  # les fichiers sont lus/é
 
 # source des images
 VIDEO = None                 # None = caméra IDS ; "test-video-1.avi" pour tester sur une vidéo
-EXPOSITION_MS = 10.0         # utilisé seulement avec la caméra
+EXPOSITION_MS = 17.0         # utilisé seulement avec la caméra (01/12 : fond ~175, max ~210, sans saturation)
 GAIN = 1.0
 
 # échelle
 TAILLE_PIXEL_CAPTEUR_UM = 5.86   # pixel de la caméra IDS U3-3260CP-C-HQ Rev.2.2 (capteur Sony IMX249)
-GROSSISSEMENT = 36               # calé pour retrouver 125 um sur la vidéo test
+GROSSISSEMENT = 19.31            # objectif x20, étalonné le 01/12 sur la gaine (125 um = 411,9 px, médiane de 200 images)
+                                 # 36 pour retrouver 125 um sur la vidéo test
 UM_PAR_PIXEL = TAILLE_PIXEL_CAPTEUR_UM / GROSSISSEMENT
 # à remplacer par la valeur mesurée sur une mire avec etalonnage.py (ligne à recopier affichée)
 
 # filtre DoG
 SIGMA1 = 2    # petit flou, garde les bords
 SIGMA2 = 10   # gros flou, sert à enlever le fond
+
+# aspect des bords sur l'image (voir en haut du fichier)
+ASPECT_BORDS = "marches"     # "marches" pour la caméra du banc, "lignes" pour la vidéo test
 
 # inclinaison de la fibre
 NB_BANDES = 16       # nombre de bandes verticales
@@ -450,14 +457,27 @@ def mesurer_image(img, suivi, t):
     Returns:
         tuple: (mesure, I) le résultat (Mesure) et le profil corrigé.
     """
-    dog = filtrer_dog(img.astype(np.float32))   # en float sinon les valeurs négatives du DoG sont perdues
-    B, xc = profils_par_bande(dog)
-    pente = estimer_pente(B, xc, suivi)
-    I = profil_recale(B, xc, pente)
+    img = img.astype(np.float32)        # en float sinon les valeurs négatives du DoG sont perdues
+    flou = cv2.GaussianBlur(img, (0, 0), SIGMA1)
+    dog = flou - cv2.GaussianBlur(img, (0, 0), SIGMA2)
+    B_dog, xc = profils_par_bande(dog)
+
+    if ASPECT_BORDS == "marches":
+        # Moins la dérivée verticale : la marche clair -> sombre du bord haut devient un pic (maximum)
+        # et la marche sombre -> clair du bord bas un creux (minimum). La suite est donc la même
+        # qu'en "lignes". Dérivée des profils de bandes (moyenne et dérivée commutent) : 16 profils
+        # au lieu de toute l'image.
+        B_bords = -np.gradient(profils_par_bande(flou)[0], axis=1)
+    else:
+        B_bords = B_dog
+
+    pente = estimer_pente(B_bords, xc, suivi)
+    I = profil_recale(B_bords, xc, pente)
+    I_coeur = profil_recale(B_dog, xc, pente) if B_bords is not B_dog else I
 
     y_haut, c_haut = trouver_bord_haut(I, suivi.y_haut)
     y_bas, c_bas = trouver_bord_bas(I, y_haut, suivi.y_bas)
-    (y_c1, c_c1), (y_c2, c_c2) = trouver_coeur(I, y_haut, suivi.y_coeur)
+    (y_c1, c_c1), (y_c2, c_c2) = trouver_coeur(I_coeur, y_haut, suivi.y_coeur)
     c_coeur = min(c_c1, c_c2)
 
     haut_ok = c_haut >= SEUIL_HAUT

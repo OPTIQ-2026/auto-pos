@@ -46,7 +46,7 @@ POSITION_ASSERVIE = "y_centre_px"   # centre de la fibre ; "y_coeur_centre_px" p
 CIBLE_PX = None                     # ligne cible dans l'image ; None = milieu de l'image
 
 # étalonnage automatique
-PAS_ETALONNAGE_UM = 10       # 10 µm ≈ 60 px avec le grossissement actuel
+PAS_ETALONNAGE_UM = 10       # 10 µm ≈ 33 px avec l'objectif x20
 AXE_IMPOSE = None            # "x" ou "y" pour ne pas tester les deux axes
 
 # boucle
