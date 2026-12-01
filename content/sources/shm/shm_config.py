@@ -95,4 +95,25 @@ SHARED_VARIABLES = {
         "size": 4096,
     },
 
+    # Interface -> stepper : dernière commande (voir Controle dans main_stepper.py).
+    #   {"id": n, "action": "start" | "stop" | "jog" | "cible", ...}, exécutée une fois par id.
+    "commande_stepper": {
+        "initial_value": {"id": 0, "action": None},
+        "size": 4096,
+    },
+
+    # Stepper -> interface : état de l'asservissement
+    #   actif, etalonne, axe, px_par_um, cible_px, position_px, erreur_um, message, t.
+    "etat_asservissement": {
+        "initial_value": None,
+        "size": 4096,
+    },
+
+    # main.py -> tous : arrêt demandé. Les programmes qui le surveillent s'arrêtent d'eux-mêmes
+    # et ferment proprement leurs fichiers (vidéo, CSV) avant que main.py ne force l'arrêt.
+    "arret_demande": {
+        "initial_value": False,
+        "size": 1024,
+    },
+
 }

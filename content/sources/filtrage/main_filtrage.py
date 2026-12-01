@@ -56,6 +56,12 @@ BILAN_TOUTES_LES = 100      # bilan des temps dans la console toutes les N image
 ENREGISTRER_CSV = True
 MARGE_APRES_MOUVEMENT_S = 0.1   # suivi remis à zéro jusqu'à 0,1 s après la fin d'un mouvement
 
+# vidéo de la vue du filtrage (bords, cible du stepper, position de la platine), à cadence fixe
+# pour être relue en temps réel sans ralentir le filtrage
+ENREGISTRER_VIDEO = True
+VIDEO_FPS = 10
+DOSSIER_VIDEO = os.path.join(os.path.expanduser("~"), "Videos", "auto-pos")   # hors OneDrive (fichiers lourds)
+
 
 def resultats(mesure, hauteur_image):
     """Résultats d'une Mesure en float / bool Python (µm et px) pour la SHM."""
@@ -96,6 +102,59 @@ def ouvrir_csv():
     return open(chemin, "w", newline="", encoding="utf-8")
 
 
+def vue_complete(image, I, mesure):
+    """
+    Vue du filtrage (dessiner_vue, réduite de moitié) + infos du stepper :
+    ligne cible (milieu de l'image, cible par défaut du stepper), position de la platine, mouvement en cours.
+    """
+    vue = dessiner_vue(image, I, mesure)
+    H, W = image.shape
+    y_cible = H // 4                          # milieu de l'image, dans la vue réduite de moitié
+    cv2.line(vue, (0, y_cible), (W // 2, y_cible), (255, 0, 255), 1)
+    cv2.putText(vue, "cible", (W // 2 - 60, y_cible - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 0, 255), 2)
+
+    position = shm.get("current_position")
+    etat = shm.get("etat_stepper")
+    texte = time.strftime("%H:%M:%S")
+    if isinstance(position, dict):
+        texte += "   platine " + "  ".join(f"{axe} = {um:9.1f} um" for axe, um in position.items())
+    cv2.putText(vue, texte, (10, vue.shape[0] - 15), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2)
+    if etat["en_mouvement"]:
+        cv2.putText(vue, "PLATINE EN MOUVEMENT", (10, vue.shape[0] - 45), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2)
+    return vue
+
+
+class EnregistreurVideo:
+    """Vidéo .avi (MJPG) à VIDEO_FPS images/s : on écrit la dernière vue à chaque tic d'horloge."""
+
+    def __init__(self):
+        os.makedirs(DOSSIER_VIDEO, exist_ok=True)
+        self.chemin = os.path.join(DOSSIER_VIDEO, time.strftime("video_%Y%m%d_%H%M%S.avi"))
+        self.video = None
+        self.prochaine = None
+
+    def a_ecrire(self):
+        return self.prochaine is None or time.time() >= self.prochaine
+
+    def ecrire(self, vue):
+        maintenant = time.time()
+        if self.video is None:
+            self.video = cv2.VideoWriter(self.chemin, cv2.VideoWriter_fourcc(*"MJPG"), VIDEO_FPS,
+                                         (vue.shape[1], vue.shape[0]))
+            self.prochaine = maintenant
+            print(f"Enregistrement de la vidéo dans {self.chemin}", flush=True)
+        if maintenant - self.prochaine > 1:       # long arrêt des images : on ne rattrape pas
+            self.prochaine = maintenant
+        while self.prochaine <= maintenant:       # duplique si on a pris du retard (lecture en temps réel)
+            self.video.write(vue)
+            self.prochaine += 1 / VIDEO_FPS
+
+    def close(self):
+        if self.video is not None:
+            self.video.release()
+            print(f"Vidéo enregistrée : {self.chemin}", flush=True)
+
+
 def afficher_bilan(durees, latences, nb_sautees):
     """Affiche dans la console la durée de traitement, la latence et les images sautées."""
     print(f"[filtrage] traitement {np.mean(durees):5.1f} ms (max {np.max(durees):5.1f}) | "
@@ -113,9 +172,16 @@ def main():
     nb_sautees_total = 0
     durees, latences, nb_sautees_bilan = [], [], 0
     fichier, ecrivain = (ouvrir_csv() if ENREGISTRER_CSV else None), None
+    video = EnregistreurVideo() if ENREGISTRER_VIDEO else None
+    prochain_test_arret = 0.0
 
     try:
         while True:
+            if time.time() >= prochain_test_arret:   # main.py demande l'arrêt : on ferme proprement
+                prochain_test_arret = time.time() + 0.5
+                if shm.get("arret_demande"):
+                    break
+
             if shm.get("frame_id") == dernier_id:
                 time.sleep(ATTENTE_S)
                 continue
@@ -170,11 +236,19 @@ def main():
                 afficher_bilan(durees, latences, nb_sautees_bilan)
                 durees, latences, nb_sautees_bilan = [], [], 0
 
-            if AFFICHAGE and nb_traitees % AFFICHER_TOUTES_LES == 0:
-                cv2.imshow("filtrage | image + profil", dessiner_vue(frame["image"], I, mesure))
-                if cv2.waitKey(1) & 0xFF == ord("q"):
-                    break
+            afficher = AFFICHAGE and nb_traitees % AFFICHER_TOUTES_LES == 0
+            filmer = video is not None and video.a_ecrire()
+            if afficher or filmer:
+                vue = vue_complete(frame["image"], I, mesure)
+                if filmer:
+                    video.ecrire(vue)
+                if afficher:
+                    cv2.imshow("filtrage | image + profil", vue)
+                    if cv2.waitKey(1) & 0xFF == ord("q"):
+                        break
     finally:
+        if video is not None:
+            video.close()
         if fichier is not None:
             fichier.close()
         if AFFICHAGE:

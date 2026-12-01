@@ -39,7 +39,10 @@ shm_initialized = False
 if str(SOURCES_DIRECTORY) not in sys.path:
     sys.path.insert(0, str(SOURCES_DIRECTORY))
 
-from shm.shm_manager import _initialize, _unlink_all
+from shm.shm_manager import _initialize, _unlink_all, _write
+
+# Delay given to programs to stop by themselves (close their files) before forcing them.
+GRACEFUL_STOP_DELAY_S = 3
 
 
 # SECTION 2 : SHARED MEMORY INITIALIZATION
@@ -134,7 +137,17 @@ def stop_all():
 
     print("\n[MAIN] Stopping all programs...")
 
-    # Request termination of every active process.
+    # Ask the programs to stop by themselves first, so they can close their files properly
+    # (a video killed while being written is unreadable).
+    try:
+        _write("arret_demande", True)
+    except Exception:
+        pass
+    deadline = time.time() + GRACEFUL_STOP_DELAY_S
+    while time.time() < deadline and any(process.poll() is None for _, process in processes):
+        time.sleep(0.1)
+
+    # Request termination of every process still running.
     for name, process in processes:
         if process.poll() is None:
             print(f"[MAIN] Stopping {name}...")

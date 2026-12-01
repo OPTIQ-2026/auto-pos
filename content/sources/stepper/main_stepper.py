@@ -36,7 +36,7 @@ import stepper_to_shm_header as shm
 # PARAMÈTRES
 
 # connexion Zaber
-PORT = "COM6"
+PORT = "COM8"                # adaptateur FTDI de la Zaber (le numéro change selon le port USB)
 VITESSE_MM_S = 1.5
 AXES = {"x": 0, "y": 1}      # nom -> indice dans detect_devices() (échanger 0 et 1 si besoin)
 HOMING = False               # True : homing au démarrage (la platine part à 0, la fibre sort de l'image !)
@@ -54,10 +54,14 @@ NB_MESURES = 3               # images moyennées par cycle (médiane)
 STABILISATION_S = 0.2        # attente après un mouvement avant d'accepter une image (à mesurer sur le banc)
 ZONE_MORTE_UM = 0.5          # en dessous, on ne corrige pas (bruit de mesure)
 GAIN_BOUCLE = 0.6            # fraction de l'erreur corrigée à chaque pas (< 1 pour ne pas dépasser)
-PAS_MAX_UM = 20              # déplacement maximal par correction
-DEPLACEMENT_MAX_UM = 300     # déplacement total maximal depuis le départ (sécurité)
+PAS_MAX_UM = 50              # déplacement maximal par correction
+DEPLACEMENT_MAX_UM = 2000     # déplacement total maximal depuis le départ (sécurité)
 TIMEOUT_MESURE_S = 5         # sans mesure valide pendant ce temps : on ne bouge pas et on réessaie
 ATTENTE_CYCLE_S = 0.05       # pause entre deux cycles quand la fibre est dans la zone morte
+
+# pilotage par l'interface
+ASSERVISSEMENT_AU_DEMARRAGE = True   # False : on attend le bouton Start de l'interface
+PAS_MANUEL_MAX_UM = 500              # déplacement manuel maximal par clic
 
 
 # PLATINES ZABER
@@ -84,6 +88,16 @@ class Platines:
             for p in self.platines.values():
                 p.home()
 
+        # course de chaque platine (25,4 mm pour une T-LSM025A) : la Zaber refuse d'aller au-delà
+        self.course_um = {nom: p.settings.get(BinarySettings.MAXIMUM_POSITION, Units.LENGTH_MILLIMETRES) * 1000
+                          for nom, p in self.platines.items()}
+        for nom in self.platines:
+            print(f"  platine {nom} : position {self.position(nom):.1f} µm sur {self.course_um[nom]:.1f} µm")
+
+    def dans_la_course(self, axe, um):
+        """True si un déplacement relatif de um reste entre 0 et la course de la platine."""
+        return 0 <= self.position(axe) + um <= self.course_um[axe]
+
     def deplacer(self, axe, um):
         """Déplacement relatif bloquant (rend la main une fois le mouvement fini)."""
         self.platines[axe].move_relative(um / 1000, self.Units.LENGTH_MILLIMETRES)
@@ -99,21 +113,59 @@ class Platines:
 # OUTILS
 
 def publier_position(platines):
-    """Écrit current_position = {"x": µm, "y": µm} dans la SHM."""
-    shm.set("current_position", {axe: platines.position(axe) for axe in AXES})
+    """Écrit current_position = {"x": µm, "y": µm} dans la SHM (et la garde dans platines.positions)."""
+    platines.positions = {axe: platines.position(axe) for axe in AXES}
+    shm.set("current_position", platines.positions)
+
+
+class TableMouvements:
+    """
+    stepper/journal/mouvements_<date>.csv (séparateur ;) : une ligne par déplacement du moteur,
+    étalonnage compris, écrite tout de suite.
+
+    Colonnes : n, heure, axe, commande_um (demandé), deplacement_um (position après - avant, relu sur
+    la platine), position_avant_um, position_apres_um, cumul_um (depuis le lancement), duree_ms.
+    """
+
+    def __init__(self, positions_depart):
+        dossier = os.path.join(os.path.dirname(os.path.abspath(__file__)), "journal")
+        os.makedirs(dossier, exist_ok=True)
+        chemin = os.path.join(dossier, time.strftime("mouvements_%Y%m%d_%H%M%S.csv"))
+        print(f"Tableau des mouvements du moteur : {chemin}", flush=True)
+        self.depart = dict(positions_depart)
+        self.n = 0
+        self.fichier = open(chemin, "w", newline="", encoding="utf-8")
+        self.ecrivain = csv.writer(self.fichier, delimiter=";")
+        self.ecrivain.writerow(["n", "heure", "axe", "commande_um", "deplacement_um", "position_avant_um",
+                                "position_apres_um", "cumul_um", "duree_ms"])
+
+    def ecrire(self, axe, commande_um, avant, apres, duree_ms):
+        self.n += 1
+        heure = time.strftime("%H:%M:%S") + f".{int(time.time() * 1000) % 1000:03d}"
+        self.ecrivain.writerow([self.n, heure, axe, f"{commande_um:.3f}", f"{apres - avant:.3f}", f"{avant:.3f}",
+                                f"{apres:.3f}", f"{apres - self.depart[axe]:.3f}", f"{duree_ms:.1f}"])
+        self.fichier.flush()
+
+    def close(self):
+        self.fichier.close()
 
 
 def deplacer(platines, axe, um):
     """
-    Déplacement encadré par shm.mouvement() (etat_stepper), puis publication de la position.
+    Déplacement encadré par shm.mouvement() (etat_stepper), puis publication de la position
+    et une ligne dans le tableau des mouvements (platines.table, s'il existe).
 
     Returns:
         dict: etat_stepper après le mouvement (t_debut_mouvement, t_fin_mouvement, duree_commande_ms).
     """
+    avant = platines.positions[axe]
     with shm.mouvement():
         platines.deplacer(axe, um)
     publier_position(platines)
-    return shm.get("etat_stepper")
+    etat = shm.get("etat_stepper")
+    if getattr(platines, "table", None) is not None:
+        platines.table.ecrire(axe, um, avant, platines.positions[axe], etat["duree_commande_ms"])
+    return etat
 
 
 def mesurer(n=NB_MESURES, timeout_s=TIMEOUT_MESURE_S):
@@ -228,16 +280,18 @@ def etalonner(platines, journal):
     axes = [AXE_IMPOSE] if AXE_IMPOSE else list(AXES)
     resultats = {}
     for axe in axes:
-        for pas in (PAS_ETALONNAGE_UM, -PAS_ETALONNAGE_UM):
+        # premier pas vers le milieu de la course : une platine en butée refuserait d'aller plus loin
+        aller = -PAS_ETALONNAGE_UM if platines.position(axe) > platines.course_um[axe] / 2 else PAS_ETALONNAGE_UM
+        for pas in (aller, -aller):
             debut = time.time()
             y, _, infos = mesurer(timeout_s=30)
             if y is None:
                 raise RuntimeError(f"Pas de mesure valide pendant l'étalonnage de l'axe {axe} "
                                    "(fibre visible ? filtrage lancé ?)")
-            if pas > 0:
+            if pas == aller:
                 y0 = y
             else:
-                resultats[axe] = (y - y0) / PAS_ETALONNAGE_UM
+                resultats[axe] = (y - y0) / aller
             etat = deplacer(platines, axe, pas)
             journal.ecrire(debut, infos, etat, type="etalonnage", axe=axe, position_px=y,
                            commande_um=pas, position_platine_um=platines.position(axe))
@@ -254,48 +308,151 @@ def etalonner(platines, journal):
 
 # BOUCLE FERMÉE
 
+class Controle:
+    """
+    Asservissement piloté par l'interface (ou tout seul si ASSERVISSEMENT_AU_DEMARRAGE).
+
+    Lit commande_stepper dans la SHM, écrite par l'interface :
+        {"id": n, "action": "start"}                 étalonnage si besoin, puis asservissement
+        {"id": n, "action": "stop"}                  arrêt de l'asservissement (la platine reste où elle est)
+        {"id": n, "action": "jog", "axe": "y", "um": 10}   déplacement manuel (arrête l'asservissement)
+        {"id": n, "action": "cible", "px": 600}      ligne cible (None = milieu de l'image)
+    Une commande n'est exécutée qu'une fois (id différent du précédent).
+
+    Publie etat_asservissement : actif, etalonne, axe, px_par_um, cible_px, position_px, erreur_um, message.
+    Une sécurité déclenchée ou un étalonnage raté met l'asservissement en pause au lieu d'arrêter le programme.
+    """
+
+    def __init__(self, platines, journal):
+        self.platines, self.journal = platines, journal
+        self.actif = False
+        self.axe, self.px_par_um, self.depart_um = None, None, None
+        self.cible_px = CIBLE_PX
+        self.position_px, self.erreur_um = None, None
+        self.message = "en attente"
+        self.derniere_commande = shm.get("commande_stepper")["id"]
+
+    def publier(self):
+        shm.set("etat_asservissement", {
+            "actif": self.actif, "etalonne": self.axe is not None, "axe": self.axe,
+            "px_par_um": self.px_par_um, "cible_px": self.cible_px,
+            "position_px": self.position_px, "erreur_um": self.erreur_um,
+            "message": self.message, "t": time.time(),
+        })
+
+    def signaler(self, message):
+        self.message = message
+        print(f"[stepper] {message}", flush=True)
+        self.publier()
+
+    def demarrer(self):
+        if self.axe is None:
+            self.signaler("étalonnage en cours...")
+            try:
+                self.axe, self.px_par_um = etalonner(self.platines, self.journal)
+            except RuntimeError as erreur:
+                self.actif = False
+                self.signaler(f"étalonnage impossible : {erreur}")
+                return
+        self.depart_um = self.platines.position(self.axe)
+        self.actif = True
+        self.signaler(f"asservissement en marche (axe {self.axe}, {self.px_par_um:+.3f} px/µm)")
+
+    def traiter_commandes(self):
+        commande = shm.get("commande_stepper")
+        if commande["id"] == self.derniere_commande:
+            return
+        self.derniere_commande = commande["id"]
+        action = commande.get("action")
+        try:
+            if action == "start":
+                self.demarrer()
+            elif action == "stop":
+                self.actif = False
+                self.signaler("asservissement arrêté")
+            elif action == "jog":
+                self.actif = False
+                axe, um = commande["axe"], float(commande["um"])
+                if abs(um) > PAS_MANUEL_MAX_UM:
+                    raise RuntimeError(f"pas manuel de {um:+.1f} µm trop grand (max {PAS_MANUEL_MAX_UM} µm)")
+                if not self.platines.dans_la_course(axe, um):
+                    raise RuntimeError(f"le déplacement de {um:+.1f} µm sortirait de la course de la platine {axe}")
+                deplacer(self.platines, axe, um)
+                self.signaler(f"déplacement manuel {axe} {um:+.1f} µm -> {self.platines.positions[axe]:.1f} µm")
+            elif action == "cible":
+                self.cible_px = commande.get("px")
+                cible = "milieu de l'image" if self.cible_px is None else f"{self.cible_px:.0f} px"
+                self.signaler(f"cible : {cible}")
+        except Exception as erreur:
+            self.signaler(f"commande {action} refusée : {erreur}")
+
+    def cycle(self):
+        """Un pas de l'asservissement (comme avant). Une sécurité met en pause."""
+        debut = time.time()
+        y, hauteur, infos = mesurer()
+        if y is None:
+            self.position_px, self.erreur_um = None, None
+            self.message = "pas de mesure fiable, aucun mouvement"
+            self.publier()
+            return
+
+        cible = self.cible_px if self.cible_px is not None else hauteur / 2
+        erreur_um = (y - cible) / self.px_par_um          # déplacement qui a amené la fibre là
+        commande_um = 0.0
+        etat = None
+        axe = self.axe
+
+        if abs(erreur_um) >= ZONE_MORTE_UM:
+            commande_um = -GAIN_BOUCLE * erreur_um
+            commande_um = max(-PAS_MAX_UM, min(PAS_MAX_UM, commande_um))
+
+            total = self.platines.position(axe) + commande_um - self.depart_um
+            if abs(total) > DEPLACEMENT_MAX_UM:
+                self.actif = False
+                self.signaler(f"sécurité : la correction emmènerait la platine à {total:+.1f} µm du départ "
+                              f"(max {DEPLACEMENT_MAX_UM} µm), asservissement en pause")
+                return
+            if not self.platines.dans_la_course(axe, commande_um):
+                self.actif = False
+                self.signaler(f"la correction de {commande_um:+.1f} µm sortirait de la course de la platine {axe}, "
+                              "asservissement en pause")
+                return
+
+            etat = deplacer(self.platines, axe, commande_um)
+
+        self.journal.ecrire(debut, infos, etat, type="correction" if etat else "zone_morte", axe=axe,
+                            position_px=y, cible_px=cible, erreur_um=erreur_um, commande_um=commande_um,
+                            position_platine_um=self.platines.position(axe))
+        retard = f" | retard capture->correction {(etat['t_fin_mouvement'] - infos['t_capture_derniere']) * 1000:5.0f} ms" if etat else ""
+        print(f"[stepper] erreur {erreur_um:+7.2f} µm | commande {commande_um:+7.2f} µm | "
+              f"cycle {(time.time() - debut) * 1000:5.0f} ms{retard}", flush=True)
+
+        self.position_px, self.erreur_um = y, erreur_um
+        self.message = "correction" if etat else "dans la zone morte"
+        self.publier()
+        if etat is None:
+            time.sleep(ATTENTE_CYCLE_S)
+
+
 def boucle(platines):
-    """Étalonnage puis asservissement de la position de la fibre, jusqu'à CTRL+C."""
+    """Asservissement de la position de la fibre, piloté par l'interface, jusqu'à CTRL+C."""
     publier_position(platines)
     journal = Journal()
+    platines.table = TableMouvements(platines.positions)
+    controle = Controle(platines, journal)
     try:
-        axe, px_par_um = etalonner(platines, journal)
-        depart_um = platines.position(axe)
-
+        controle.publier()
+        if ASSERVISSEMENT_AU_DEMARRAGE:
+            controle.demarrer()
         while True:
-            debut = time.time()
-            y, hauteur, infos = mesurer()
-            if y is None:
-                print("[stepper] pas de mesure fiable, aucun mouvement", flush=True)
-                continue
-
-            cible = CIBLE_PX if CIBLE_PX is not None else hauteur / 2
-            erreur_um = (y - cible) / px_par_um          # déplacement qui a amené la fibre là
-            commande_um = 0.0
-            etat = None
-
-            if abs(erreur_um) >= ZONE_MORTE_UM:
-                commande_um = -GAIN_BOUCLE * erreur_um
-                commande_um = max(-PAS_MAX_UM, min(PAS_MAX_UM, commande_um))
-
-                total = platines.position(axe) + commande_um - depart_um
-                if abs(total) > DEPLACEMENT_MAX_UM:
-                    raise RuntimeError(f"Sécurité : la correction emmènerait la platine à {total:+.1f} µm "
-                                       f"du départ (max {DEPLACEMENT_MAX_UM} µm). Arrêt.")
-
-                etat = deplacer(platines, axe, commande_um)
-
-            journal.ecrire(debut, infos, etat, type="correction" if etat else "zone_morte", axe=axe,
-                           position_px=y, cible_px=cible, erreur_um=erreur_um, commande_um=commande_um,
-                           position_platine_um=platines.position(axe))
-            retard = f" | retard capture->correction {(etat['t_fin_mouvement'] - infos['t_capture_derniere']) * 1000:5.0f} ms" if etat else ""
-            print(f"[stepper] erreur {erreur_um:+7.2f} µm | commande {commande_um:+7.2f} µm | "
-                  f"cycle {(time.time() - debut) * 1000:5.0f} ms{retard}", flush=True)
-
-            if etat is None:
-                time.sleep(ATTENTE_CYCLE_S)
+            controle.traiter_commandes()
+            if controle.actif:
+                controle.cycle()
+            else:
+                time.sleep(0.05)
     finally:
         journal.close()
+        platines.table.close()
 
 
 def main():
