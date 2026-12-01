@@ -57,9 +57,9 @@ with Connection.open_serial_port(PORT) as connexion:
     print(f"Position atteinte : X = {x:.3f} mm, Y = {y:.3f} mm")
 
     # Déplacement relatif (a voir ici pour le correction de la pos en fonction de la camera je pense)
-    platine_x.move_relative(0.2, Units.LENGTH_MILLIMETRES)
-    platine_y.move_relative(0.2, Units.LENGTH_MILLIMETRES)
-    print("Déplacement relatif terminé")
+    #platine_x.move_relative(0.2, Units.LENGTH_MILLIMETRES)
+    #platine_y.move_relative(0.2, Units.LENGTH_MILLIMETRES)
+    #print("Déplacement relatif terminé")
 
     # Lecture de la position encore
     x = platine_x.get_position(Units.LENGTH_MILLIMETRES)
