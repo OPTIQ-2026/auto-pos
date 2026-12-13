@@ -1,0 +1,801 @@
+#import interface_to_shm_header as shm
+import sys
+from pathlib import Path
+
+QUI = Path(__file__).resolve().parent                # cartella di questo script
+sys.path.append(str(QUI.parent / "filtrage"))        # cartella che CONTIENE filtrage.py
+sys.path.append(str(QUI.parent / "camera"))          # cartella che CONTIENE Camera.py
+sys.path.append(str(QUI.parent / "stepper"))           # cartella che CONTIENE stage.py
+
+from filtrage import (FENETRE_SUIVI_BAS, UM_PAR_PIXEL, VIDEO, LecteurVideo, Suivi,
+                      dessiner_vue, mesurer_image, ouvrir_source)
+
+"""
+Fiber auto-positioning: camera + Zaber stage + closed-loop centering, with a NiceGUI interface.
+
+Detection comes from filtrage.py, the camera from Camera.py (CameraPeak, through filtrage.ouvrir_source).
+Run:  python main_interface.py   then open http://localhost:8080
+"""
+
+
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass
+from pathlib import Path
+
+# Folders containing filtrage.py / Camera.py if they are NOT next to this file.
+# Paths are relative to this file, e.g. "../filtrage".
+EXTRA_FOLDERS = [
+    # "../filtrage",
+    # "../camera",
+]
+HERE = Path(__file__).resolve().parent
+for _folder in EXTRA_FOLDERS:
+    sys.path.append(str((HERE / _folder).resolve()))
+
+import cv2
+import numpy as np
+from fastapi.responses import StreamingResponse
+from nicegui import app, ui
+
+from filtrage import (FENETRE_SUIVI_BAS, UM_PAR_PIXEL, VIDEO, LecteurVideo, Suivi,
+                      dessiner_vue, mesurer_image, ouvrir_source)
+
+
+# ===============================================================
+# NON-GRAPHICAL PART
+# ===============================================================
+class Stage:
+    """One Zaber stage (binary protocol). Positions and displacements are in micrometres."""
+
+    def __init__(self, port="COM6", axis=0, speed_mm_s=1.5,
+                 min_um=1000, max_um=24000, max_step_um=100):
+        # imported here so the program also runs without zaber_motion in simulation mode
+        from zaber_motion import Units
+        from zaber_motion.binary import BinarySettings, Connection
+
+        self.min_um, self.max_um, self.max_step_um = min_um, max_um, max_step_um
+        self._um = Units.LENGTH_MICROMETRES
+        self._conn = Connection.open_serial_port(port)
+        devices = self._conn.detect_devices()
+        if len(devices) <= axis:
+            self._conn.close()
+            raise RuntimeError(f"{len(devices)} stage(s) found, but axis={axis} was requested")
+        self._dev = devices[axis]
+        self._dev.settings.set(BinarySettings.TARGET_SPEED, speed_mm_s,
+                               Units.VELOCITY_MILLIMETRES_PER_SECOND)
+
+    def home(self):
+        self._dev.home()                      # goes to the end of travel: keep the way clear
+
+    def move_abs(self, um):
+        if not (self.min_um <= um <= self.max_um):
+            raise ValueError(f"Out of limits ({self.min_um}..{self.max_um} µm)")
+        self._dev.move_absolute(um, self._um)
+
+    def move_rel(self, um):
+        if abs(um) > self.max_step_um:
+            raise ValueError(f"Step too large (max {self.max_step_um} µm)")
+        self.move_abs(self.position() + um)
+
+    def position(self):
+        return self._dev.get_position(self._um)
+
+    def close(self):
+        self._conn.close()
+
+
+class FakeStage:
+    """Simulated stage, same interface as Stage."""
+    reference_um = 12500.0                    # position where the simulated fiber is centered
+
+    def __init__(self, min_um=0.0, max_um=25000.0):
+        self.min_um, self.max_um = min_um, max_um
+        self._pos = self.reference_um
+
+    def home(self):
+        self._pos = self.min_um
+
+    def move_abs(self, um):
+        if not (self.min_um <= um <= self.max_um):
+            raise ValueError(f"Out of limits ({self.min_um}..{self.max_um} µm)")
+        self._pos = um
+
+    def move_rel(self, um):
+        self.move_abs(self._pos + um)
+
+    def position(self):
+        return self._pos
+
+    def close(self):
+        pass
+
+
+class SimulatedCamera:
+    """Wraps a video and shifts every frame vertically according to the (fake) stage position,
+    so the whole closed loop can be tested without any hardware."""
+
+    def __init__(self, source, stage, drift_um=30.0):
+        self.source, self.stage, self.drift_um = source, stage, drift_um
+
+    def start(self):
+        self.source.start()
+
+    def get_image(self):
+        img = self.source.get_image()
+        if img is None:
+            return None
+        shift_px = (self.stage.position() - self.stage.reference_um + self.drift_um) / UM_PAR_PIXEL
+        M = np.float32([[1, 0, 0], [0, 1, shift_px]])
+        return cv2.warpAffine(img, M, (img.shape[1], img.shape[0]),
+                              borderMode=cv2.BORDER_REPLICATE)
+
+    def revenir_au_debut(self):
+        self.source.revenir_au_debut()
+
+    def close(self):
+        self.source.close()
+
+
+class NoSource:
+    """Placeholder used when no camera or video can be opened: the GUI still starts (Image mode only)."""
+
+    def start(self):
+        pass
+
+    def get_image(self):
+        raise RuntimeError("No live source available")
+
+    def close(self):
+        pass
+
+
+@dataclass
+class State:
+    status: str = "Stopped"
+    error_um: float = float("nan")          # target centre minus image centre
+    diameter_um: float = float("nan")
+    core_um: float = float("nan")
+    core_offset_um: float = float("nan")
+    tilt_deg: float = float("nan")
+    stage_um: float = float("nan")
+
+
+class FiberController:
+    """Camera + stage + detection + closed-loop control. Contains nothing graphical."""
+    CONTROL_DT = 0.3        # one correction every 0.3 s
+    FRAME_DT = 0.03         # pause between frames
+
+    def __init__(self, camera, stage, kp=0.7, deadband_um=1.0, max_step_um=50):
+        self.camera, self.stage = camera, stage
+        self.kp, self.deadband, self.max_step = kp, deadband_um, max_step_um
+        # below this step the tracking windows of filtrage.py still contain the fiber
+        self.track_limit_um = 0.5 * FENETRE_SUIVI_BAS * UM_PAR_PIXEL
+
+        self.mode = "Image" if isinstance(camera, NoSource) else "Live"   # "Live" or "Image"
+        self.auto = False                   # automatic centering on/off
+        self.target = "Fiber center"        # "Fiber center" or "Core center"
+        self.direction = 1                  # +1: moving the stage by +x moves the fiber down in the image
+        self.image = None                   # uploaded image (grayscale)
+        self.state = State()
+        self.latest_jpeg = self._placeholder("Starting...")
+
+        self.suivi = Suivi()                # tracking memory of filtrage.py
+        self._forget = False                # ask the loop to reset the tracking positions
+        self._img_dirty = True              # draw the first frame (or the "Load an image" message)
+        self._last_control = 0.0
+        self._prev_err = None
+        self._worse = 0
+        self._t0 = time.perf_counter()
+        self._alive = True
+        self._hw_lock = threading.Lock()    # camera and stage are never used by two threads at once
+
+        if hasattr(self.camera, "start"):
+            self.camera.start()
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
+
+    # --- mode and image ---
+    def set_mode(self, mode):
+        """Returns False if the mode cannot be used (Live without a live source)."""
+        if mode == "Live" and isinstance(self.camera, NoSource):
+            return False
+        self.mode = mode
+        self.auto = False
+        self._img_dirty = True
+        self._forget = True
+        return True
+
+    def set_target(self, target):
+        self.target = target
+        self._img_dirty = True
+
+    def load_image_bytes(self, data):
+        img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_GRAYSCALE)
+        if img is None:
+            return False
+        self.image = img
+        self._img_dirty = True
+        return True
+
+    # --- camera settings (exposure, gain, contrast, frame_rate, black_level) ---
+    def has_camera_setting(self, name):
+        return callable(getattr(self.camera, f"set_{name}", None))
+
+    def set_camera(self, name, value):
+        """Returns the value really applied by the camera, or None if not supported."""
+        setter = getattr(self.camera, f"set_{name}", None)
+        if setter is None:
+            return None
+        with self._hw_lock:
+            return setter(value)
+
+    # --- stage (may raise exceptions, handled by the caller) ---
+    def jog(self, um):
+        with self._hw_lock:
+            self.stage.move_rel(um)
+        self._forget = True
+
+    def move_abs(self, um):
+        with self._hw_lock:
+            self.stage.move_abs(um)
+        self._forget = True
+
+    def home(self):
+        with self._hw_lock:
+            self.stage.home()
+        self._forget = True
+
+    # --- automatic control ---
+    def start(self):
+        if self.mode == "Live":
+            self._prev_err, self._worse = None, 0
+            self.auto = True
+
+    def stop(self):
+        self.auto = False
+
+    def close(self):
+        self.auto = False
+        self._alive = False
+        self._thread.join(timeout=3)
+        for device in (self.camera, self.stage):
+            try:
+                device.close()
+            except Exception:
+                pass
+
+    # --- main loop ---
+    def _loop(self):
+        while self._alive:
+            try:
+                if self.mode == "Live":
+                    self._live_step()
+                    time.sleep(self.FRAME_DT)
+                else:                       # Image mode: redraw only when needed
+                    if self._img_dirty:
+                        self._img_dirty = False
+                        self._analyze_image()
+                    time.sleep(0.1)
+            except Exception as ex:         # keep the loop alive, but stop the control
+                self.auto = False
+                self.state = State(status=f"Error: {ex}")
+                time.sleep(0.5)
+
+    def _grab(self):
+        grab = getattr(self.camera, "get_image", None) or self.camera.get_frame
+        img = grab()
+        if img is None and hasattr(self.camera, "revenir_au_debut"):    # video ended: restart it
+            self.camera.revenir_au_debut()
+            img = grab()
+        if img is None:
+            raise RuntimeError("No image from the source")
+        if img.ndim == 3:
+            img = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        return img
+
+    def _live_step(self):
+        if self._forget:                    # the stage moved: look for the fiber everywhere
+            self._forget = False
+            self.suivi.y_haut = None
+            self.suivi.y_bas = None
+            self.suivi.y_coeur = (None, None)
+
+        with self._hw_lock:
+            img = self._grab()
+            stage_um = self.stage.position()
+
+        try:
+            m, I = mesurer_image(img, self.suivi, time.perf_counter() - self._t0)
+        except Exception:
+            self._publish_raw(img, "Detection failed", stage_um)
+            return
+
+        center, err = self._evaluate(m, img.shape[0])
+        status = "Stopped"
+        if center is None:
+            status = "Detection unreliable"
+        elif self.auto:
+            status = self._control(err)
+        self._publish(img, I, m, err, status, stage_um)
+
+    def _evaluate(self, m, height):
+        """Centre of the chosen target (px) and its error (µm) w.r.t. the image centre."""
+        if self.target == "Core center":
+            center = (m.y_coeur[0] + m.y_coeur[1]) / 2 if m.coeur_ok else None
+        else:
+            center = (m.y_haut + m.y_bas) / 2 if m.bas_ok else None
+        if center is None:
+            return None, float("nan")
+        return center, (center - height / 2) * UM_PAR_PIXEL
+
+    def _control(self, err):
+        """One control iteration. Returns the status text."""
+        if abs(err) <= self.deadband:
+            self._worse, self._prev_err = 0, None
+            return "Centered"
+        if time.time() - self._last_control < self.CONTROL_DT:
+            return "Centering"
+        self._last_control = time.time()
+
+        # safety: if the error keeps growing, the correction sign is probably wrong
+        if self._prev_err is not None and abs(err) > abs(self._prev_err) + self.deadband:
+            self._worse += 1
+        else:
+            self._worse = 0
+        self._prev_err = err
+        if self._worse >= 3:
+            self.auto = False
+            return "Stopped: error is growing, try inverting the correction sign"
+
+        step = float(np.clip(-self.direction * self.kp * err, -self.max_step, self.max_step))
+        try:
+            with self._hw_lock:
+                self.stage.move_rel(step)
+        except Exception as ex:
+            self.auto = False
+            return f"Stopped: {ex}"
+        if abs(step) > self.track_limit_um:
+            self._forget = True
+        return "Centering"
+
+    def _analyze_image(self):
+        if self.image is None:
+            self.latest_jpeg = self._placeholder("Load an image")
+            self.state = State(status="No image loaded")
+            return
+        try:
+            m, I = mesurer_image(self.image, Suivi(), 0.0)    # fresh tracking memory
+        except Exception:
+            self._publish_raw(self.image, "Detection failed", None)
+            return
+        center, err = self._evaluate(m, self.image.shape[0])
+        status = "Image analysed" if center is not None else "Detection unreliable"
+        self._publish(self.image, I, m, err, status, None)
+
+    def _publish(self, img, I, m, err, status, stage_um):
+        """Update the measurements and the JPEG (image + profile + detected lines)."""
+        vue = dessiner_vue(img, I, m)                   # half-size view built by filtrage.py
+        H, W = img.shape[:2]
+        ref = int(H / 2 * 0.5)                          # reference line = image centre
+        cv2.line(vue, (0, ref), (int(W * 0.5), ref), (255, 150, 0), 1)
+        ok, buf = cv2.imencode(".jpg", vue)
+        self.state = State(
+            status=status,
+            error_um=err,
+            diameter_um=m.diametre_px * UM_PAR_PIXEL,
+            core_um=m.coeur_px * UM_PAR_PIXEL,
+            core_offset_um=m.decentrage_px * UM_PAR_PIXEL,
+            tilt_deg=float(np.degrees(np.arctan(m.pente))),
+            stage_um=float("nan") if stage_um is None else stage_um,
+        )
+        if ok:
+            self.latest_jpeg = buf.tobytes()
+
+    def _publish_raw(self, img, status, stage_um):
+        """Detection failed: show the raw image only."""
+        ok, buf = cv2.imencode(".jpg", cv2.resize(img, None, fx=0.5, fy=0.5))
+        self.state = State(status=status,
+                           stage_um=float("nan") if stage_um is None else stage_um)
+        if ok:
+            self.latest_jpeg = buf.tobytes()
+
+    @staticmethod
+    def _placeholder(text):
+        img = np.zeros((480, 640, 3), np.uint8)
+        cv2.putText(img, text, (150, 245), cv2.FONT_HERSHEY_SIMPLEX, 1, (200, 200, 200), 2)
+        return cv2.imencode(".jpg", img)[1].tobytes()
+
+
+# ===============================================================
+# GRAPHICAL PART: everything about the interface is in this class
+# ===============================================================
+class FiberGUI:
+    # key (camera.set_<key>), title, unit, min, max, step, initial value
+    CAMERA_SETTINGS = [
+        ("exposure", "Exposure", "ms", 0.1, 50, 0.1, 10.0),
+        ("gain", "Gain", "", 1, 10, 0.1, 1.0),
+        ("contrast", "Contrast", "", 0.1, 3, 0.05, 1.0),
+        ("frame_rate", "Frame rate", "fps", 1, 60, 1, 30),
+        ("black_level", "Black level", "", 0, 100, 1, 0),
+    ]
+
+    def __init__(self, controller):
+        self.ctrl = controller
+        self.err_hist = deque(maxlen=150)       # about 30 s at 0.2 s
+        self.stage_hist = deque(maxlen=150)
+        self.cam_meta, self.cam_labels, self.cam_sliders = {}, {}, {}
+        self.register_video_route()
+        self.build()
+        app.on_shutdown(self.ctrl.close)        # release camera and stage when the app stops
+
+    # --- /video address: the browser reads the JPEG stream from here ---
+    def register_video_route(self):
+        @app.get("/video")
+        def video():
+            def frames():
+                while True:
+                    yield (b"--frame\r\nContent-Type: image/jpeg\r\n\r\n"
+                           + self.ctrl.latest_jpeg + b"\r\n")
+                    time.sleep(0.03)
+
+            return StreamingResponse(
+                frames(), media_type="multipart/x-mixed-replace; boundary=frame"
+            )
+
+    # --- page layout ---
+    def build(self):
+        # Header
+        with ui.row().classes("w-full items-center justify-between mb-4"):
+            with ui.column().classes("gap-0"):
+                ui.label("Fiber auto-positioning").classes("text-h5 font-bold")
+                ui.label("Camera acquisition, fiber analysis and positioning").classes(
+                    "text-sm text-grey-7"
+                )
+
+            self.header_status = ui.label("Starting...").classes(
+                "text-sm font-semibold"
+            )
+
+        # Three-panel layout inspired by the Camera Interface reference.
+        # The existing controller and all its callbacks remain unchanged.
+        with ui.element("div").classes("fiber-layout"):
+
+            # ======================================================
+            # LEFT PANEL: acquisition and camera settings
+            # ======================================================
+            with ui.column().classes("w-full min-w-0 gap-4"):
+
+                with ui.card().classes("w-full"):
+                    ui.label("Acquisition").classes("text-lg font-semibold")
+
+                    self.mode_toggle = ui.toggle(
+                        ["Live", "Image"],
+                        value=self.ctrl.mode,
+                        on_change=self.on_mode,
+                    ).classes("w-full")
+
+                    ui.upload(
+                        label="Load image",
+                        auto_upload=True,
+                        on_upload=self.on_upload,
+                    ).props("accept=image/*").classes("w-full")
+
+                with ui.card().classes("w-full"):
+                    ui.label("Camera settings").classes("text-lg font-semibold")
+
+                    for key, title, unit, lo, hi, step, init in self.CAMERA_SETTINGS:
+                        self.cam_meta[key] = (title, unit)
+                        self.cam_labels[key] = ui.label(
+                            f"{title}: {init} {unit}".strip()
+                        ).classes("text-sm")
+
+                        self.cam_sliders[key] = ui.number(
+                            min=lo,
+                            max=hi,
+                            step=step,
+                            value=init,
+                            on_change=lambda e, k=key: self.on_camera_setting(k, e.value),
+                        ).classes("w-full")
+
+                with ui.card().classes("w-full"):
+                    ui.label("Calibration").classes("text-lg font-semibold")
+                    ui.label(
+                        f"Image scale: {UM_PAR_PIXEL:.4f} µm/px"
+                    ).classes("text-sm text-grey-7")
+
+            # ======================================================
+            # CENTER PANEL: live image, measurements and graph
+            # ======================================================
+            with ui.column().classes("w-full min-w-0 gap-4"):
+
+                with ui.card().classes("w-full"):
+                    with ui.row().classes("w-full items-center justify-between"):
+                        ui.label("Live view").classes("text-lg font-semibold")
+                        ui.label("Camera preview").classes("text-sm text-grey-7")
+
+                    ui.html(
+                        '<img src="/video" '
+                        'style="display:block;width:100%;max-height:620px;'
+                        'object-fit:contain;background:#0f172a;border-radius:10px;">',
+                        sanitize=False,
+                    ).classes("w-full")
+
+                with ui.card().classes("w-full"):
+                    ui.label("Measurements").classes("text-lg font-semibold")
+
+                    self.lbl_status = ui.label("Status: Starting...")
+                    self.lbl_error = ui.label()
+                    self.lbl_stats = ui.label()
+
+                    with ui.grid(columns=2).classes("w-full gap-2"):
+                        with ui.card().classes("bg-grey-2"):
+                            ui.label("Fiber diameter").classes("text-xs text-grey-7")
+                            self.lbl_diameter = ui.label("—").classes("font-semibold")
+                        with ui.card().classes("bg-grey-2"):
+                            ui.label("Core distance").classes("text-xs text-grey-7")
+                            self.lbl_core = ui.label("—").classes("font-semibold")
+                        with ui.card().classes("bg-grey-2"):
+                            ui.label("Core offset").classes("text-xs text-grey-7")
+                            self.lbl_offset = ui.label("—").classes("font-semibold")
+                        with ui.card().classes("bg-grey-2"):
+                            ui.label("Tilt").classes("text-xs text-grey-7")
+                            self.lbl_tilt = ui.label("—").classes("font-semibold")
+
+                with ui.card().classes("w-full"):
+                    ui.label("Positioning history").classes("text-lg font-semibold")
+                    self.plot = ui.echart({
+                        "legend": {"data": ["Error (µm)", "Stage (µm)"]},
+                        "xAxis": {"type": "category", "show": False, "data": []},
+                        "yAxis": [
+                            {"type": "value", "name": "Error (µm)"},
+                            {"type": "value", "name": "Stage (µm)", "scale": True},
+                        ],
+                        "series": [
+                            {
+                                "name": "Error (µm)",
+                                "type": "line",
+                                "yAxisIndex": 0,
+                                "showSymbol": False,
+                                "data": [],
+                                "markLine": {
+                                    "silent": True,
+                                    "symbol": "none",
+                                    "data": [
+                                        {"yAxis": self.ctrl.deadband},
+                                        {"yAxis": -self.ctrl.deadband},
+                                    ],
+                                },
+                            },
+                            {
+                                "name": "Stage (µm)",
+                                "type": "line",
+                                "yAxisIndex": 1,
+                                "showSymbol": False,
+                                "data": [],
+                            },
+                        ],
+                        "animation": False,
+                    }).classes("w-full h-64")
+
+            # ======================================================
+            # RIGHT PANEL: existing one-axis stage and auto controls
+            # ======================================================
+            with ui.column().classes("w-full min-w-0 gap-4"):
+
+                with ui.card().classes("w-full"):
+                    ui.label("Stage control").classes("text-lg font-semibold")
+
+                    self.step = ui.select(
+                        [1, 5, 10, 50, 100],
+                        value=10,
+                        label="Step (µm)",
+                    ).classes("w-full")
+
+                    with ui.row().classes("w-full justify-center"):
+                        self.btn_minus = ui.button(
+                            "−", on_click=lambda: self.on_jog(-1)
+                        ).props("outline").classes("w-16")
+                        self.btn_plus = ui.button(
+                            "+", on_click=lambda: self.on_jog(+1)
+                        ).props("outline").classes("w-16")
+
+                    self.goto = ui.number(
+                        "Position (µm)",
+                        value=12500,
+                        format="%.1f",
+                    ).classes("w-full")
+
+                    with ui.row().classes("w-full"):
+                        self.btn_go = ui.button(
+                            "Go", on_click=self.on_goto
+                        ).classes("flex-grow")
+                        self.btn_home = ui.button(
+                            "Home", on_click=self.on_home
+                        ).props("outline").classes("flex-grow")
+
+                    self.lbl_stage = ui.label("Stage: —").classes("text-sm")
+
+                with ui.card().classes("w-full"):
+                    ui.label("Automatic control").classes("text-lg font-semibold")
+
+                    self.target_toggle = ui.toggle(
+                        ["Fiber center", "Core center"],
+                        value="Fiber center",
+                        on_change=self.on_target,
+                    ).classes("w-full")
+
+                    self.invert = ui.checkbox(
+                        "Invert correction sign",
+                        on_change=self.on_invert,
+                    )
+
+                    with ui.row().classes("w-full"):
+                        self.btn_start = ui.button(
+                            "Start", on_click=self.ctrl.start, color="positive"
+                        ).classes("flex-grow")
+                        self.btn_stop = ui.button(
+                            "Stop", on_click=self.ctrl.stop, color="negative"
+                        ).classes("flex-grow")
+
+        # Keep the three columns usable on smaller windows.
+        ui.add_head_html("""
+        <style>
+            .fiber-layout {
+                display: grid;
+                grid-template-columns: minmax(230px, 280px)
+                                       minmax(420px, 1fr)
+                                       minmax(220px, 260px);
+                gap: 16px;
+                width: 100%;
+                align-items: start;
+            }
+            .fiber-layout > * { min-width: 0; }
+            @media (max-width: 1100px) {
+                .fiber-layout {
+                    grid-template-columns: minmax(220px, 1fr) minmax(0, 2fr);
+                }
+            }
+            @media (max-width: 750px) {
+                .fiber-layout { grid-template-columns: minmax(0, 1fr); }
+            }
+        </style>
+        """)
+
+        ui.timer(0.2, self.refresh)
+        ui.timer(0.5, self.update_plot)
+
+    # --- callbacks: mode and image ---
+    def on_mode(self, e):
+        if not self.ctrl.set_mode(e.value):             # Live is not possible without a live source
+            ui.notify("No live source available", type="warning")
+            self.mode_toggle.value = "Image"
+            return
+        self.err_hist.clear()
+        self.stage_hist.clear()
+
+    async def on_upload(self, e):
+        if hasattr(e, "file"):                  # recent NiceGUI
+            data = await e.file.read()
+        else:                                   # older NiceGUI
+            data = e.content.read()
+        if self.ctrl.load_image_bytes(data):
+            self.mode_toggle.value = "Image"
+        else:
+            ui.notify("Cannot read this image", type="negative")
+
+    # --- callbacks: camera ---
+    def on_camera_setting(self, key, value):
+        applied = self.ctrl.set_camera(key, value)      # the camera may clamp the value
+        if applied is not None:
+            title, unit = self.cam_meta[key]
+            self.cam_labels[key].text = f"{title}: {applied:.2f} {unit}".strip()
+
+    # --- callbacks: stage ---
+    def on_jog(self, direction):
+        self._safe(self.ctrl.jog, direction * self.step.value)
+
+    def on_goto(self):
+        self._safe(self.ctrl.move_abs, self.goto.value)
+
+    def on_home(self):
+        self._safe(self.ctrl.home)
+
+    @staticmethod
+    def _safe(action, *args):
+        try:
+            action(*args)
+        except Exception as ex:
+            ui.notify(str(ex), type="negative")
+
+    # --- callbacks: control options ---
+    def on_target(self, e):
+        self.ctrl.set_target(e.value)
+
+    def on_invert(self, e):
+        self.ctrl.direction = -1 if e.value else 1
+
+    # --- periodic updates ---
+    @staticmethod
+    def _fmt(value, spec, unit=""):
+        if value is None or np.isnan(value):
+            return "—"
+        return f"{value:{spec}} {unit}".strip()
+
+    def refresh(self):
+        s = self.ctrl.state
+        live = self.ctrl.mode == "Live"
+        auto = self.ctrl.auto
+
+        # camera and stage controls only in Live mode; manual stage moves not during automatic control
+        for key, slider in self.cam_sliders.items():
+            slider.set_enabled(live and self.ctrl.has_camera_setting(key))
+        for el in (self.btn_start, self.btn_stop, self.step):
+            el.set_enabled(live)
+        for el in (self.btn_minus, self.btn_plus, self.btn_go, self.btn_home, self.goto):
+            el.set_enabled(live and not auto)
+
+        self.lbl_status.text = f"Status: {s.status}"
+        self.lbl_error.text = f"Error: {self._fmt(s.error_um, '+.2f', 'µm')}"
+        self.lbl_diameter.text = f"Fiber diameter: {self._fmt(s.diameter_um, '.1f', 'µm')}"
+        self.lbl_core.text = f"Core lines distance: {self._fmt(s.core_um, '.1f', 'µm')}"
+        self.lbl_offset.text = f"Core offset: {self._fmt(s.core_offset_um, '+.2f', 'µm')}"
+        self.lbl_tilt.text = f"Tilt: {self._fmt(s.tilt_deg, '+.2f', '°')}"
+        self.lbl_stage.text = f"Stage: {self._fmt(s.stage_um, '.1f', 'µm')}"
+
+        if live:
+            err = None if np.isnan(s.error_um) else round(s.error_um, 2)
+            stg = None if np.isnan(s.stage_um) else round(s.stage_um, 2)
+            self.err_hist.append(err)
+            self.stage_hist.append(stg)
+            last = [v for v in list(self.err_hist)[-25:] if v is not None]     # last ~5 s
+            self.lbl_stats.text = (f"Error, last 5 s: {np.mean(last):+.2f} ± {np.std(last):.2f} µm"
+                                   if last else "")
+        else:
+            self.lbl_stats.text = ""
+
+    def update_plot(self):
+        self.plot.options["xAxis"]["data"] = list(range(len(self.err_hist)))
+        self.plot.options["series"][0]["data"] = list(self.err_hist)
+        self.plot.options["series"][1]["data"] = list(self.stage_hist)
+        self.plot.update()
+
+    def run(self, port=8080):
+        ui.run(port=port, title="Fiber auto-positioning", reload=False)
+
+
+# ===============================================================
+# CONFIGURATION AND START
+# ===============================================================
+if __name__ in {"__main__", "__mp_main__"}:
+    # Live source:
+    #   "filtrage": use the VIDEO setting of filtrage.py (None = IDS camera)
+    #   "camera":   IDS camera
+    #   "video":    TEST_VIDEO
+    #   "none":     no live source, Image mode only
+    SOURCE = "filtrage"
+    TEST_VIDEO = "test-video-1.avi"   # used only with SOURCE = "video"
+    USE_STAGE = False                 # True: real Zaber stage, False: simulated stage
+    STAGE_PORT = "COM6"               # on Linux: "/dev/ttyUSB0"
+    STAGE_AXIS = 0                    # 0 or 1: the stage that moves the fiber vertically in the image
+
+    def open_source():
+        try:
+            if SOURCE == "camera":
+                return ouvrir_source(None)
+            if SOURCE == "video":
+                return ouvrir_source(TEST_VIDEO)
+            if SOURCE == "none":
+                return NoSource()
+            return ouvrir_source(VIDEO)
+        except Exception as ex:
+            print(f"Cannot open the live source ({ex}). Starting in Image mode only.")
+            return NoSource()
+
+    stage = Stage(STAGE_PORT, axis=STAGE_AXIS) if USE_STAGE else FakeStage()
+    camera = open_source()
+    if isinstance(camera, LecteurVideo) and not USE_STAGE:
+        camera = SimulatedCamera(camera, stage)     # the video follows the simulated stage
+
+    FiberGUI(FiberController(camera, stage)).run()
