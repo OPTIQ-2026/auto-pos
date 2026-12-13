@@ -80,6 +80,8 @@ def resultats(mesure, hauteur_image):
         "y_bas_px": float(mesure.y_bas) if mesure.bas_ok else np.nan,
         "y_centre_px": float(y_centre),
         "y_coeur_centre_px": float(y_coeur),
+        "y_coeur_haut_px": float(mesure.y_coeur[0]) if mesure.coeur_ok else np.nan,
+        "y_coeur_bas_px": float(mesure.y_coeur[1]) if mesure.coeur_ok else np.nan,
         "hauteur_image": int(hauteur_image),
     }
 
@@ -219,7 +221,8 @@ def main():
                 "saturee": frame["saturee"],
                 "pendant_mouvement": bouge,
             }
-            shm.set("mesure_fibre", ligne)
+            # + le profil I(y), pour que l'interface dessine la même vue (pas dans le CSV)
+            shm.set("mesure_fibre", {**ligne, "profil": I.astype(np.float32)})
 
             if fichier is not None:
                 if ecrivain is None:

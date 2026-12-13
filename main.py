@@ -18,7 +18,10 @@ SHM_DIRECTORY = SOURCES_DIRECTORY / "shm"
 PROGRAMS = {
     "camera": SOURCES_DIRECTORY / "filtrage" / "Camera.py",
     "stepper": SOURCES_DIRECTORY / "stepper" / "main_stepper.py",
+    # Miriam's all-in-one interface: opens the camera and the stage itself, launch it alone.
     "interface": SOURCES_DIRECTORY / "interface" / "main_interface.py",
+    # Interface reading the SHM: launch it with camera filtrage stepper.
+    "interface_shm": SOURCES_DIRECTORY / "interface" / "interface_shm.py",
     "filtrage": SOURCES_DIRECTORY / "filtrage" / "main_filtrage.py",
 }
 

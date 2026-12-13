@@ -168,9 +168,9 @@ def deplacer(platines, axe, um):
     return etat
 
 
-def mesurer(n=NB_MESURES, timeout_s=TIMEOUT_MESURE_S):
+def mesurer(n=NB_MESURES, timeout_s=TIMEOUT_MESURE_S, grandeur=POSITION_ASSERVIE):
     """
-    Médiane de la position de la fibre sur n images différentes, prises après le dernier
+    Médiane de la position de la fibre (grandeur de mesure_fibre) sur n images différentes, prises après le dernier
     mouvement + STABILISATION_S, non saturées et avec une position fiable.
 
     Returns:
@@ -190,7 +190,7 @@ def mesurer(n=NB_MESURES, timeout_s=TIMEOUT_MESURE_S):
         vues.add(m["frame_id"])
         if m["saturee"] or not shm.mesure_utilisable(m, STABILISATION_S):
             continue
-        if m[POSITION_ASSERVIE] != m[POSITION_ASSERVIE]:     # nan : mesure pas fiable
+        if m[grandeur] != m[grandeur]:     # nan : mesure pas fiable
             continue
         utilisees.append(m)
         hauteur = m["hauteur_image"]
@@ -202,7 +202,7 @@ def mesurer(n=NB_MESURES, timeout_s=TIMEOUT_MESURE_S):
         "t_mesure_derniere": utilisees[-1]["t_mesure"],
         "t_mesures_pretes": time.time(),
     }
-    return statistics.median(m[POSITION_ASSERVIE] for m in utilisees), hauteur, infos
+    return statistics.median(m[grandeur] for m in utilisees), hauteur, infos
 
 
 class Journal:
@@ -315,11 +315,15 @@ class Controle:
     Lit commande_stepper dans la SHM, écrite par l'interface :
         {"id": n, "action": "start"}                 étalonnage si besoin, puis asservissement
         {"id": n, "action": "stop"}                  arrêt de l'asservissement (la platine reste où elle est)
-        {"id": n, "action": "jog", "axe": "y", "um": 10}   déplacement manuel (arrête l'asservissement)
+        {"id": n, "action": "jog", "axe": "y", "um": 10}   déplacement manuel relatif (arrête l'asservissement)
+        {"id": n, "action": "goto", "axe": "y", "um": 13000}   déplacement manuel absolu (arrête l'asservissement)
+        {"id": n, "action": "home", "axe": "y"}      homing de la platine (arrête l'asservissement)
         {"id": n, "action": "cible", "px": 600}      ligne cible (None = milieu de l'image)
+        {"id": n, "action": "grandeur", "valeur": "y_coeur_centre_px"}   centre de la fibre ou du cœur
     Une commande n'est exécutée qu'une fois (id différent du précédent).
 
-    Publie etat_asservissement : actif, etalonne, axe, px_par_um, cible_px, position_px, erreur_um, message.
+    Publie etat_asservissement : actif, etalonne, axe, px_par_um, cible_px, grandeur, zone_morte_um,
+    position_px, erreur_um, message.
     Une sécurité déclenchée ou un étalonnage raté met l'asservissement en pause au lieu d'arrêter le programme.
     """
 
@@ -328,6 +332,7 @@ class Controle:
         self.actif = False
         self.axe, self.px_par_um, self.depart_um = None, None, None
         self.cible_px = CIBLE_PX
+        self.grandeur = POSITION_ASSERVIE
         self.position_px, self.erreur_um = None, None
         self.message = "en attente"
         self.derniere_commande = shm.get("commande_stepper")["id"]
@@ -336,6 +341,7 @@ class Controle:
         shm.set("etat_asservissement", {
             "actif": self.actif, "etalonne": self.axe is not None, "axe": self.axe,
             "px_par_um": self.px_par_um, "cible_px": self.cible_px,
+            "grandeur": self.grandeur, "zone_morte_um": ZONE_MORTE_UM,
             "position_px": self.position_px, "erreur_um": self.erreur_um,
             "message": self.message, "t": time.time(),
         })
@@ -379,6 +385,32 @@ class Controle:
                     raise RuntimeError(f"le déplacement de {um:+.1f} µm sortirait de la course de la platine {axe}")
                 deplacer(self.platines, axe, um)
                 self.signaler(f"déplacement manuel {axe} {um:+.1f} µm -> {self.platines.positions[axe]:.1f} µm")
+            elif action == "goto":
+                self.actif = False
+                axe = commande["axe"]
+                um = float(commande["um"]) - self.platines.position(axe)
+                if not self.platines.dans_la_course(axe, um):
+                    raise RuntimeError(f"{float(commande['um']):.1f} µm est hors de la course de la platine {axe}")
+                deplacer(self.platines, axe, um)
+                self.signaler(f"platine {axe} amenée à {self.platines.positions[axe]:.1f} µm")
+            elif action == "home":
+                self.actif = False
+                axe = commande["axe"]
+                avant = self.platines.position(axe)
+                self.signaler(f"homing de la platine {axe}...")
+                with shm.mouvement():
+                    self.platines.platines[axe].home()
+                publier_position(self.platines)
+                if getattr(self.platines, "table", None) is not None:
+                    etat = shm.get("etat_stepper")
+                    self.platines.table.ecrire(axe, 0.0, avant, self.platines.positions[axe], etat["duree_commande_ms"])
+                self.signaler(f"homing terminé : platine {axe} à {self.platines.positions[axe]:.1f} µm")
+            elif action == "grandeur":
+                if commande["valeur"] not in ("y_centre_px", "y_coeur_centre_px"):
+                    raise RuntimeError(f"grandeur inconnue : {commande['valeur']}")
+                self.grandeur = commande["valeur"]
+                self.signaler("on asservit le " + ("centre du cœur" if self.grandeur == "y_coeur_centre_px"
+                                                   else "centre de la fibre"))
             elif action == "cible":
                 self.cible_px = commande.get("px")
                 cible = "milieu de l'image" if self.cible_px is None else f"{self.cible_px:.0f} px"
@@ -389,7 +421,7 @@ class Controle:
     def cycle(self):
         """Un pas de l'asservissement (comme avant). Une sécurité met en pause."""
         debut = time.time()
-        y, hauteur, infos = mesurer()
+        y, hauteur, infos = mesurer(grandeur=self.grandeur)
         if y is None:
             self.position_px, self.erreur_um = None, None
             self.message = "pas de mesure fiable, aucun mouvement"

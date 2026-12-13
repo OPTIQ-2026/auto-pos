@@ -241,6 +241,20 @@ def contraste(img, facteur):
     return np.clip(niveaux, 0, 255).astype(np.uint8)[img]
 
 
+def appliquer_reglages(camera, reglages):
+    """Applique les réglages présents dans reglages (exposure, gain, frame_rate, black_level)."""
+    reglages_possibles = {"exposure": camera.set_exposure, "gain": camera.set_gain,
+                          "frame_rate": camera.set_frame_rate, "black_level": camera.set_black_level}
+    for nom, regler in reglages_possibles.items():
+        if reglages.get(nom) is None:
+            continue
+        try:
+            applique = regler(float(reglages[nom]))
+            print(f"[camera] {nom} = {applique}", flush=True)
+        except Exception as erreur:
+            print(f"[camera] {nom} non appliqué : {erreur}", flush=True)
+
+
 def diffuser_dans_shm():
     """
     Publie chaque image de la caméra (ou de la vidéo VIDEO de filtrage.py) dans la SHM :
@@ -274,11 +288,21 @@ def diffuser_dans_shm():
     frame_id = 0
     dernier_id_camera = None
     nb_perdues = 0
+    dernier_reglage = shm.get("reglages_camera")["id"]
+    prochain_test_reglages = 0.0
     try:
         source.start()
         shm.set("camera_state", True)
 
         while True:
+            # réglages demandés par l'interface (lus 3 fois par seconde)
+            if not est_video and time.time() >= prochain_test_reglages:
+                prochain_test_reglages = time.time() + 0.3
+                reglages = shm.get("reglages_camera")
+                if reglages["id"] != dernier_reglage:
+                    dernier_reglage = reglages["id"]
+                    appliquer_reglages(source, reglages)
+
             img, infos = source.get_image_horodatee()
             t_reception = time.time()
 
@@ -307,6 +331,8 @@ def diffuser_dans_shm():
                 "t_capture": t_capture,
                 "exposure_ms": exposure_ms,
                 "gain": None if est_video else source.gain,
+                "frame_rate": None if est_video else source.frame_rate,
+                "black_level": None if est_video else source.black_level,
                 "saturee": bool(img.max() >= 255),
                 "nb_perdues_camera": nb_perdues,
                 "image": img,

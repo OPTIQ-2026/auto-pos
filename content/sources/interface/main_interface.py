@@ -1,22 +1,29 @@
 """
-main_interface.py
+Fiber auto-positioning: NiceGUI interface (Miriam's layout), connected to the other programs through the SHM.
 
-Interface web (NiceGUI) du banc, branchée sur la SHM. Lancée par main.py :
+Run with the whole chain:
+    python main.py camera filtrage stepper interface        then open http://localhost:8080
 
-    python main.py camera filtrage stepper interface      puis http://localhost:8080
-
-Elle n'ouvre ni la caméra ni la Zaber : elle lit ce que publient les autres programmes
-(image, mesure de la fibre, position des platines, état de l'asservissement) et envoie
-ses commandes au stepper par commande_stepper (Start / Stop, déplacement manuel, cible).
-
-Mise en page reprise de l'interface de l'équipe (interface-v2.py).
+The interface does not open the camera or the Zaber stage itself (only one program can use them):
+    - the image comes from Camera.py (camera_frame), the detection from main_filtrage.py (mesure_fibre),
+    - the stage position and the closed loop come from main_stepper.py (current_position, etat_asservissement),
+    - the buttons send orders: commande_stepper (Start/Stop, jog, Go, Home, fiber/core center)
+      and reglages_camera (exposure, gain, frame rate, black level).
+The "Image" mode still analyses an uploaded image locally with filtrage.py.
 """
 
 import asyncio
 import os
+import sys
 import threading
 import time
 from collections import deque
+from dataclasses import dataclass
+from pathlib import Path
+
+QUI = Path(__file__).resolve().parent
+sys.path.append(str(QUI.parent))                     # package shm
+sys.path.append(str(QUI.parent / "filtrage"))        # filtrage.py and Camera.py
 
 import cv2
 import numpy as np
@@ -24,332 +31,549 @@ from fastapi.responses import StreamingResponse
 from nicegui import app, background_tasks, ui
 
 import interface_to_shm_header as shm
+from filtrage import EXPOSITION_MS, GAIN, UM_PAR_PIXEL, Mesure, Suivi, dessiner_vue, mesurer_image
+
+STAGE_AXIS = "y"        # stage moved by the manual buttons before the stepper has chosen its axis
+PORT = int(os.environ.get("AUTOPOS_PORT", 8080))
 
 
-# PARAMÈTRES
-
-PORT_WEB = 8080
-FPS_VIDEO = 15                 # images/s envoyées au navigateur
-ECHELLE_VIDEO = 0.5            # image réduite de moitié pour le navigateur
-QUALITE_JPEG = 80
-HISTORIQUE_S = 60              # durée affichée sur le graphique
-DOSSIER_CAPTURES = os.path.join(os.path.expanduser("~"), "Videos", "auto-pos")
-
-
-# LECTURE DE LA SHM
-
-def lire(nom, defaut=None):
-    """Lecture d'une variable de la SHM, defaut si elle n'est pas (encore) lisible."""
+# ===============================================================
+# NON-GRAPHICAL PART
+# ===============================================================
+def read(name, default=None):
+    """Value of a SHM variable, default if it cannot be read (yet)."""
     try:
-        valeur = shm.get(nom)
+        value = shm.get(name)
     except Exception:
-        return defaut
-    return defaut if valeur is None else valeur
+        return default
+    return default if value is None else value
 
 
-def envoyer_commande(action, **parametres):
-    """Écrit une nouvelle commande pour le stepper (id incrémenté : exécutée une seule fois)."""
-    precedente = lire("commande_stepper", {"id": 0})
-    shm.set("commande_stepper", {"id": precedente["id"] + 1, "action": action, **parametres})
-
-
-def est_nombre(x):
+def is_number(x):
     return isinstance(x, (int, float)) and x == x
 
 
-# IMAGE ANNOTÉE
-
-def dessiner(image, mesure, asservissement):
-    """Image + bord haut (rouge), bord bas (bleu), centre de la fibre (vert), cible (magenta)."""
-    vue = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
-    H, W = image.shape
-    pente = mesure.get("pente", 0.0) if mesure else 0.0
-    pente = pente if est_nombre(pente) else 0.0
-
-    def ligne(y, couleur, epaisseur=3):
-        if est_nombre(y):
-            cv2.line(vue, (0, int(round(y - pente * W / 2))), (W, int(round(y + pente * W / 2))), couleur, epaisseur)
-
-    if mesure:
-        ligne(mesure.get("y_haut_px"), (0, 0, 255))
-        ligne(mesure.get("y_bas_px"), (255, 128, 0))
-        ligne(mesure.get("y_centre_px"), (0, 200, 0), 1)
-
-    cible = asservissement.get("cible_px") if asservissement else None
-    cible = cible if est_nombre(cible) else H / 2
-    cv2.line(vue, (0, int(cible)), (W, int(cible)), (255, 0, 255), 2)
-    cv2.putText(vue, "cible", (W - 130, int(cible) - 12), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (255, 0, 255), 3)
-
-    if lire("etat_stepper", {}).get("en_mouvement"):
-        cv2.putText(vue, "PLATINE EN MOUVEMENT", (20, H - 30), cv2.FONT_HERSHEY_SIMPLEX, 1.6, (0, 0, 255), 4)
-    return cv2.resize(vue, None, fx=ECHELLE_VIDEO, fy=ECHELLE_VIDEO)
+def contrast(img, factor):
+    """Contrast around the mean grey (display only, like Camera.contraste)."""
+    if factor == 1:
+        return img
+    levels = (np.arange(256) - 127.5) * max(factor, 0.0) + 127.5
+    return np.clip(levels, 0, 255).astype(np.uint8)[img]
 
 
-def image_attente(texte):
-    vue = np.full((600, 960, 3), 30, np.uint8)
-    cv2.putText(vue, texte, (40, 300), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (200, 200, 200), 2)
-    return vue
+def mesure_from_shm(m, t):
+    """Rebuild the Mesure of filtrage.py from mesure_fibre, so dessiner_vue draws the same view."""
+    nan = float("nan")
+    return Mesure(
+        t=t, pente=m["pente"] if is_number(m["pente"]) else 0.0,
+        y_haut=m["y_haut_px"], c_haut=0.0, haut_ok=m["haut_ok"],
+        y_bas=m["y_bas_px"], c_bas=0.0, bas_ok=m["diametre_ok"],
+        y_coeur=(m.get("y_coeur_haut_px", nan), m.get("y_coeur_bas_px", nan)), c_coeur=0.0,
+        coeur_ok=m["coeur_ok"],
+    )
 
 
-def flux_video():
-    """Flux MJPEG : la dernière image de la caméra, annotée avec la dernière mesure."""
-    dernier_id = None
-    while not lire("arret_demande", False):
-        frame_id = lire("frame_id", -1)
-        if frame_id == dernier_id:
-            time.sleep(0.01)
-            continue
-        if frame_id < 0:
-            vue = image_attente("En attente des images de la camera...")
-        else:
-            frame = lire("camera_frame")
-            if frame is None:
-                time.sleep(0.05)
-                continue
-            vue = dessiner(frame["image"], lire("mesure_fibre"), lire("etat_asservissement"))
-        dernier_id = frame_id
-        ok, jpeg = cv2.imencode(".jpg", vue, [cv2.IMWRITE_JPEG_QUALITY, QUALITE_JPEG])
-        if ok:
-            yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpeg.tobytes() + b"\r\n"
-        time.sleep(1 / FPS_VIDEO)
+@dataclass
+class State:
+    status: str = "Stopped"
+    error_um: float = float("nan")          # target centre minus target line
+    diameter_um: float = float("nan")
+    core_um: float = float("nan")
+    core_offset_um: float = float("nan")
+    tilt_deg: float = float("nan")
+    stage_um: float = float("nan")
+    latency_ms: float = float("nan")
+    camera_fps: float = float("nan")
 
 
-@app.get("/video")
-def route_video():
-    return StreamingResponse(flux_video(), media_type="multipart/x-mixed-replace; boundary=frame")
+class FiberController:
+    """Reads the SHM (image, detection, stage, closed loop) and sends the orders. Contains nothing graphical."""
+    FRAME_DT = 0.05         # at most 20 views per second for the browser
 
-
-# SUIVI DES MESURES (cadence caméra, historique pour le graphique)
-
-class Suivi:
     def __init__(self):
-        self.historique = deque()            # (t, position fibre px, cible px, position platine µm)
-        self.derniers_ids = deque(maxlen=20)  # (t, frame_id) pour la cadence de la caméra
+        self.mode = "Live"                  # "Live" or "Image"
+        self.target = "Fiber center"        # "Fiber center" or "Core center"
+        self.contrast = 1.0                 # display only
+        self.image = None                   # uploaded image (grayscale)
+        self.state = State()
+        self.loop = {}                      # etat_asservissement of the stepper ({} if not running)
+        self.camera = {}                    # settings really applied by the camera
+        self.latest_jpeg = self._placeholder("Waiting for the camera...")
 
-    def cadence_camera(self):
-        frame_id = lire("frame_id", -1)
-        maintenant = time.time()
-        if frame_id >= 0 and (not self.derniers_ids or self.derniers_ids[-1][1] != frame_id):
-            self.derniers_ids.append((maintenant, frame_id))
-        if len(self.derniers_ids) < 2:
-            return None
-        (t0, i0), (t1, i1) = self.derniers_ids[0], self.derniers_ids[-1]
-        return (i1 - i0) / (t1 - t0) if t1 > t0 else None
+        self._img_dirty = True
+        self._t0 = time.time()
+        self._ids = deque(maxlen=30)        # (time, frame_id) to compute the camera frame rate
+        self._alive = True
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
 
-    def ajouter(self, mesure, asservissement, position):
-        maintenant = time.time()
-        y = mesure.get("y_centre_px") if mesure else None
-        cible = asservissement.get("cible_px") if asservissement else None
-        if not est_nombre(cible) and mesure:
-            cible = mesure.get("hauteur_image", 0) / 2
-        axe = (asservissement or {}).get("axe") or "y"
-        platine = position.get(axe) if isinstance(position, dict) else None
-        self.historique.append((maintenant, y if est_nombre(y) else None, cible, platine))
-        while self.historique and maintenant - self.historique[0][0] > HISTORIQUE_S:
-            self.historique.popleft()
+    # --- mode and image ---
+    def set_mode(self, mode):
+        self.mode = mode
+        self._img_dirty = True
+        return True
+
+    def set_target(self, target):
+        self.target = target
+        self.send("grandeur", valeur="y_coeur_centre_px" if target == "Core center" else "y_centre_px")
+
+    def load_image_bytes(self, data):
+        img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_GRAYSCALE)
+        if img is None:
+            return False
+        self.image = img
+        self._img_dirty = True
+        return True
+
+    # --- orders ---
+    def send(self, action, **parameters):
+        """New order for the stepper (executed once, identified by its id)."""
+        previous = read("commande_stepper", {"id": 0})
+        shm.set("commande_stepper", {"id": previous["id"] + 1, "action": action, **parameters})
+
+    @property
+    def axis(self):
+        return self.loop.get("axe") or STAGE_AXIS
+
+    @property
+    def auto(self):
+        return bool(self.loop.get("actif"))
+
+    @property
+    def stepper_running(self):
+        return bool(self.loop)
+
+    @property
+    def deadband(self):
+        return self.loop.get("zone_morte_um", 0.5)
+
+    # --- camera settings (exposure, gain, frame_rate, black_level go to Camera.py; contrast is display only) ---
+    def has_camera_setting(self, name):
+        return name == "contrast" or self.camera_running
+
+    @property
+    def camera_running(self):
+        return is_number(self.state.camera_fps) and self.state.camera_fps > 0
+
+    def set_camera(self, name, value):
+        """Returns the value displayed (the value applied by the camera is shown when it comes back)."""
+        if name == "contrast":
+            self.contrast = value
+            return value
+        previous = read("reglages_camera", {"id": 0})
+        shm.set("reglages_camera", {"id": previous["id"] + 1, name: value})
+        return value
+
+    # --- stage (the stepper checks the limits and answers in its status message) ---
+    def jog(self, um):
+        self.send("jog", axe=self.axis, um=um)
+
+    def move_abs(self, um):
+        self.send("goto", axe=self.axis, um=um)
+
+    def home(self):
+        self.send("home", axe=self.axis)
+
+    # --- automatic control (done by main_stepper.py) ---
+    def start(self):
+        self.send("start")
+
+    def stop(self):
+        self.send("stop")
+
+    def close(self):
+        self._alive = False
+        self._thread.join(timeout=3)
+
+    # --- main loop ---
+    def _loop(self):
+        last_id = None
+        while self._alive:
+            try:
+                self.loop = read("etat_asservissement", {})
+                if self.mode == "Live":
+                    frame_id = read("frame_id", -1)
+                    self._count(frame_id)
+                    if frame_id != last_id and frame_id >= 0:
+                        last_id = frame_id
+                        self._live_step()
+                    elif frame_id < 0:
+                        self.state = State(status="Waiting for the camera (python main.py camera filtrage stepper interface)")
+                        self.latest_jpeg = self._placeholder("Waiting for the camera...")
+                    time.sleep(self.FRAME_DT)
+                else:                       # Image mode: redraw only when needed
+                    if self._img_dirty:
+                        self._img_dirty = False
+                        self._analyze_image()
+                    time.sleep(0.1)
+            except Exception as ex:
+                self.state = State(status=f"Error: {ex}")
+                time.sleep(0.5)
+
+    def _count(self, frame_id):
+        now = time.time()
+        if frame_id >= 0 and (not self._ids or self._ids[-1][1] != frame_id):
+            self._ids.append((now, frame_id))
+        while self._ids and now - self._ids[0][0] > 3:          # no image for 3 s: camera stopped
+            self._ids.popleft()
+
+    def _fps(self):
+        if len(self._ids) < 2:
+            return float("nan")
+        (t0, i0), (t1, i1) = self._ids[0], self._ids[-1]
+        return (i1 - i0) / (t1 - t0) if t1 > t0 else float("nan")
+
+    def _live_step(self):
+        frame = read("camera_frame")
+        if frame is None:
+            return
+        img = frame["image"]
+        self.camera = {"exposure": frame.get("exposure_ms"), "gain": frame.get("gain"),
+                       "frame_rate": frame.get("frame_rate"), "black_level": frame.get("black_level")}
+        position = read("current_position")
+        stage_um = position.get(self.axis, float("nan")) if isinstance(position, dict) else float("nan")
+        m = read("mesure_fibre")
+
+        if m is None:
+            self._publish_raw(img, "Waiting for the detection (filtrage)", stage_um)
+            return
+        mesure = mesure_from_shm(m, time.time() - self._t0)
+        I = m.get("profil")
+        if I is None or len(I) != img.shape[0]:
+            I = np.zeros(img.shape[0], np.float32)
+
+        center, err = self._evaluate(mesure, img.shape[0])
+        if self.stepper_running:
+            status = self.loop.get("message", "")
+            status = ("AUTO: " if self.auto else "") + status
+        else:
+            status = "Stepper not running (manual moves and Start need it)"
+        if center is None:
+            status = "Detection unreliable | " + status
+        self._publish(img, I, mesure, err, status, stage_um, m.get("latence_ms", float("nan")))
+
+    def _target_line(self, height):
+        cible = self.loop.get("cible_px")
+        return cible if is_number(cible) else height / 2
+
+    def _evaluate(self, m, height):
+        """Centre of the chosen target (px) and its error (µm) w.r.t. the target line."""
+        if self.target == "Core center":
+            center = (m.y_coeur[0] + m.y_coeur[1]) / 2 if m.coeur_ok else None
+        else:
+            center = (m.y_haut + m.y_bas) / 2 if m.bas_ok else None
+        if center is None:
+            return None, float("nan")
+        return center, (center - self._target_line(height)) * UM_PAR_PIXEL
+
+    def _analyze_image(self):
+        if self.image is None:
+            self.latest_jpeg = self._placeholder("Load an image")
+            self.state = State(status="No image loaded")
+            return
+        try:
+            m, I = mesurer_image(self.image, Suivi(), 0.0)    # fresh tracking memory
+        except Exception:
+            self._publish_raw(self.image, "Detection failed", None)
+            return
+        center, err = self._evaluate(m, self.image.shape[0])
+        status = "Image analysed" if center is not None else "Detection unreliable"
+        self._publish(self.image, I, m, err, status, None)
+
+    def _publish(self, img, I, m, err, status, stage_um, latency_ms=float("nan")):
+        """Update the measurements and the JPEG (image + profile + detected lines + target line)."""
+        vue = dessiner_vue(contrast(img, self.contrast), I, m)     # half-size view built by filtrage.py
+        H, W = img.shape[:2]
+        line = int(self._target_line(H) * 0.5)
+        cv2.line(vue, (0, line), (int(W * 0.5), line), (255, 0, 255), 1)
+        cv2.putText(vue, "target", (int(W * 0.5) - 70, line - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 0, 255), 2)
+        if self.mode == "Live" and read("etat_stepper", {}).get("en_mouvement"):
+            cv2.putText(vue, "STAGE MOVING", (10, vue.shape[0] - 15), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 255), 2)
+        ok, buf = cv2.imencode(".jpg", vue)
+        self.state = State(
+            status=status,
+            error_um=err,
+            diameter_um=m.diametre_px * UM_PAR_PIXEL,
+            core_um=m.coeur_px * UM_PAR_PIXEL,
+            core_offset_um=m.decentrage_px * UM_PAR_PIXEL,
+            tilt_deg=float(np.degrees(np.arctan(m.pente))),
+            stage_um=float("nan") if stage_um is None else stage_um,
+            latency_ms=latency_ms,
+            camera_fps=self._fps(),
+        )
+        if ok:
+            self.latest_jpeg = buf.tobytes()
+
+    def _publish_raw(self, img, status, stage_um):
+        """No detection: show the raw image only."""
+        ok, buf = cv2.imencode(".jpg", cv2.resize(contrast(img, self.contrast), None, fx=0.5, fy=0.5))
+        self.state = State(status=status, stage_um=float("nan") if stage_um is None else stage_um,
+                           camera_fps=self._fps())
+        if ok:
+            self.latest_jpeg = buf.tobytes()
+
+    @staticmethod
+    def _placeholder(text):
+        img = np.zeros((480, 640, 3), np.uint8)
+        cv2.putText(img, text, (60, 245), cv2.FONT_HERSHEY_SIMPLEX, 1, (200, 200, 200), 2)
+        return cv2.imencode(".jpg", img)[1].tobytes()
 
 
-suivi = Suivi()
+# ===============================================================
+# GRAPHICAL PART: everything about the interface is in this class
+# ===============================================================
+class FiberGUI:
+    # key, title, unit, min, max, step, initial value (exposure and gain: values of filtrage.py)
+    CAMERA_SETTINGS = [
+        ("exposure", "Exposure", "ms", 0.1, 50, 0.1, EXPOSITION_MS),
+        ("gain", "Gain", "", 1, 10, 0.1, GAIN),
+        ("contrast", "Contrast (display)", "", 0.1, 3, 0.05, 1.0),
+        ("frame_rate", "Frame rate", "fps", 1, 60, 1, 30),
+        ("black_level", "Black level", "", 0, 100, 1, 0),
+    ]
+
+    def __init__(self, controller):
+        self.ctrl = controller
+        self.err_hist = deque(maxlen=150)       # about 30 s at 0.2 s
+        self.stage_hist = deque(maxlen=150)
+        self.cam_meta, self.cam_labels, self.cam_sliders = {}, {}, {}
+        self.build()
+
+    # --- /video address: the browser reads the JPEG stream from here (registered once) ---
+    @staticmethod
+    def register_video_route(ctrl):
+        @app.get("/video")
+        def video():
+            def frames():
+                while ctrl._alive:
+                    yield (b"--frame\r\nContent-Type: image/jpeg\r\n\r\n"
+                           + ctrl.latest_jpeg + b"\r\n")
+                    time.sleep(0.05)
+
+            return StreamingResponse(
+                frames(), media_type="multipart/x-mixed-replace; boundary=frame"
+            )
+
+    # --- page layout ---
+    def build(self):
+        ui.label("Fiber auto-positioning").classes("text-h5")
+
+        with ui.row().classes("items-start"):
+            html = '<img src="/video" style="width:800px; background:#000">'
+            try:
+                ui.html(html, sanitize=False)
+            except TypeError:                   # older NiceGUI versions
+                ui.html(html)
+
+            with ui.column():
+                # mode and image upload
+                self.mode_toggle = ui.toggle(["Live", "Image"], value=self.ctrl.mode,
+                                             on_change=self.on_mode)
+                ui.upload(label="Load image", auto_upload=True,
+                          on_upload=self.on_upload).props("accept=image/*").classes("w-64")
+
+                # measurements
+                self.lbl_status = ui.label().classes("w-80")
+                self.lbl_error = ui.label()
+                self.lbl_stats = ui.label()
+                self.lbl_diameter = ui.label()
+                self.lbl_core = ui.label()
+                self.lbl_offset = ui.label()
+                self.lbl_tilt = ui.label()
+                self.lbl_stage = ui.label()
+                self.lbl_loop = ui.label()
+                self.lbl_camera = ui.label()
+                ui.label(f"Scale: {UM_PAR_PIXEL:.4f} µm/px")
+
+            with ui.column():
+                # camera
+                ui.label("Camera").classes("text-bold")
+                for key, title, unit, lo, hi, step, init in self.CAMERA_SETTINGS:
+                    self.cam_meta[key] = (title, unit)
+                    self.cam_labels[key] = ui.label(f"{title}: {init} {unit}".strip())
+                    self.cam_sliders[key] = ui.slider(
+                        min=lo, max=hi, step=step, value=init,
+                        on_change=lambda e, k=key: self.on_camera_setting(k, e.value),
+                    ).classes("w-64")
+
+                # stage
+                ui.label("Stage").classes("text-bold")
+                self.step = ui.select([1, 5, 10, 50, 100], value=10,
+                                      label="Step (µm)").classes("w-32")
+                with ui.row():
+                    self.btn_minus = ui.button("−", on_click=lambda: self.on_jog(-1))
+                    self.btn_plus = ui.button("+", on_click=lambda: self.on_jog(+1))
+                with ui.row().classes("items-end"):
+                    self.goto = ui.number("Position (µm)", value=12700,
+                                          format="%.1f").classes("w-32")
+                    self.btn_go = ui.button("Go", on_click=self.on_goto)
+                    self.btn_home = ui.button("Home", on_click=self.on_home)
+
+                # automatic control (main_stepper.py)
+                ui.label("Automatic control").classes("text-bold")
+                self.target_toggle = ui.toggle(["Fiber center", "Core center"],
+                                               value="Fiber center", on_change=self.on_target)
+                with ui.row().classes("items-end"):
+                    self.target_line = ui.number("Target line (px)", value=600, min=0, max=1200,
+                                                 step=10).classes("w-32")
+                    ui.button("Set", on_click=self.on_target_line)
+                    ui.button("Middle", on_click=lambda: self.ctrl.send("cible", px=None)).props("outline")
+                with ui.row():
+                    self.btn_start = ui.button("Start", on_click=self.ctrl.start, color="green")
+                    self.btn_stop = ui.button("Stop", on_click=self.ctrl.stop, color="red")
+                ui.label("The correction sign is found by the stepper calibration.").classes("text-xs text-grey")
+
+        self.plot = ui.echart({
+            "legend": {"data": ["Error (µm)", "Stage (µm)"]},
+            "xAxis": {"type": "category", "show": False, "data": []},
+            "yAxis": [{"type": "value", "name": "Error (µm)"},
+                      {"type": "value", "name": "Stage (µm)", "scale": True}],
+            "series": [
+                {"name": "Error (µm)", "type": "line", "yAxisIndex": 0,
+                 "showSymbol": False, "data": [],
+                 "markLine": {"silent": True, "symbol": "none",
+                              "data": [{"yAxis": self.ctrl.deadband},
+                                       {"yAxis": -self.ctrl.deadband}]}},
+                {"name": "Stage (µm)", "type": "line", "yAxisIndex": 1,
+                 "showSymbol": False, "data": []},
+            ],
+            "animation": False,
+        }).classes("w-full h-72")
+
+        ui.timer(0.2, self.refresh)
+        ui.timer(0.5, self.update_plot)
+
+    # --- callbacks: mode and image ---
+    def on_mode(self, e):
+        self.ctrl.set_mode(e.value)
+        self.err_hist.clear()
+        self.stage_hist.clear()
+
+    async def on_upload(self, e):
+        if hasattr(e, "file"):                  # recent NiceGUI
+            data = await e.file.read()
+        else:                                   # older NiceGUI
+            data = e.content.read()
+        if self.ctrl.load_image_bytes(data):
+            self.mode_toggle.value = "Image"
+        else:
+            ui.notify("Cannot read this image", type="negative")
+
+    # --- callbacks: camera ---
+    def on_camera_setting(self, key, value):
+        self.ctrl.set_camera(key, value)
+
+    # --- callbacks: stage ---
+    def on_jog(self, direction):
+        self._safe(self.ctrl.jog, direction * self.step.value)
+
+    def on_goto(self):
+        self._safe(self.ctrl.move_abs, self.goto.value)
+
+    def on_home(self):
+        self._safe(self.ctrl.home)
+
+    @staticmethod
+    def _safe(action, *args):
+        try:
+            action(*args)
+        except Exception as ex:
+            ui.notify(str(ex), type="negative")
+
+    # --- callbacks: control options ---
+    def on_target(self, e):
+        self.ctrl.set_target(e.value)
+
+    def on_target_line(self):
+        if is_number(self.target_line.value):
+            self.ctrl.send("cible", px=float(self.target_line.value))
+
+    # --- periodic updates ---
+    @staticmethod
+    def _fmt(value, spec, unit=""):
+        if not is_number(value):
+            return "—"
+        return f"{value:{spec}} {unit}".strip()
+
+    def refresh(self):
+        s = self.ctrl.state
+        live = self.ctrl.mode == "Live"
+        auto = self.ctrl.auto
+        stepper = self.ctrl.stepper_running
+
+        # camera settings need Camera.py, stage buttons need main_stepper.py; no manual move during auto
+        for key, slider in self.cam_sliders.items():
+            slider.set_enabled(live and self.ctrl.has_camera_setting(key))
+        for el in (self.btn_start, self.btn_stop, self.step, self.target_toggle):
+            el.set_enabled(live and stepper)
+        for el in (self.btn_minus, self.btn_plus, self.btn_go, self.btn_home, self.goto):
+            el.set_enabled(live and stepper and not auto)
+
+        # values really applied by the camera
+        for key, applied in self.ctrl.camera.items():
+            if is_number(applied):
+                title, unit = self.cam_meta[key]
+                self.cam_labels[key].text = f"{title}: {applied:.2f} {unit}".strip()
+
+        self.lbl_status.text = f"Status: {s.status}"
+        self.lbl_error.text = f"Error: {self._fmt(s.error_um, '+.2f', 'µm')}"
+        self.lbl_diameter.text = f"Fiber diameter: {self._fmt(s.diameter_um, '.1f', 'µm')}"
+        self.lbl_core.text = f"Core lines distance: {self._fmt(s.core_um, '.1f', 'µm')}"
+        self.lbl_offset.text = f"Core offset: {self._fmt(s.core_offset_um, '+.2f', 'µm')}"
+        self.lbl_tilt.text = f"Tilt: {self._fmt(s.tilt_deg, '+.2f', '°')}"
+        self.lbl_stage.text = f"Stage {self.ctrl.axis}: {self._fmt(s.stage_um, '.1f', 'µm')}"
+        loop = self.ctrl.loop
+        if loop.get("etalonne"):
+            self.lbl_loop.text = (f"Loop: {'ON' if auto else 'OFF'} | axis {loop['axe']} | "
+                                  f"{loop['px_par_um']:+.3f} px/µm")
+        else:
+            self.lbl_loop.text = f"Loop: {'not calibrated yet' if stepper else 'stepper not running'}"
+        self.lbl_camera.text = (f"Camera: {self._fmt(s.camera_fps, '.0f', 'fps')} | "
+                                f"latency {self._fmt(s.latency_ms, '.0f', 'ms')}")
+
+        if live:
+            err = None if not is_number(s.error_um) else round(s.error_um, 2)
+            stg = None if not is_number(s.stage_um) else round(s.stage_um, 2)
+            self.err_hist.append(err)
+            self.stage_hist.append(stg)
+            last = [v for v in list(self.err_hist)[-25:] if v is not None]     # last ~5 s
+            self.lbl_stats.text = (f"Error, last 5 s: {np.mean(last):+.2f} ± {np.std(last):.2f} µm"
+                                   if last else "")
+        else:
+            self.lbl_stats.text = ""
+
+    def update_plot(self):
+        self.plot.options["xAxis"]["data"] = list(range(len(self.err_hist)))
+        self.plot.options["series"][0]["data"] = list(self.err_hist)
+        self.plot.options["series"][1]["data"] = list(self.stage_hist)
+        self.plot.options["series"][0]["markLine"]["data"] = [{"yAxis": self.ctrl.deadband},
+                                                              {"yAxis": -self.ctrl.deadband}]
+        self.plot.update()
+
+    def run(self, port=PORT):
+        ui.run(port=port, title="Fiber auto-positioning", reload=False,
+               show=os.environ.get("AUTOPOS_SANS_NAVIGATEUR") is None)
 
 
-# ACTIONS
-
-def capturer_image():
-    frame = lire("camera_frame")
-    if frame is None:
-        ui.notify("Aucune image disponible", color="warning")
-        return
-    os.makedirs(DOSSIER_CAPTURES, exist_ok=True)
-    chemin = os.path.join(DOSSIER_CAPTURES, time.strftime("capture_%Y%m%d_%H%M%S.png"))
-    cv2.imwrite(chemin, frame["image"])
-    ui.notify(f"Image enregistrée : {chemin}", color="positive")
-
-
-def deplacement_manuel(sens):
-    pas = pas_manuel.value
-    if not est_nombre(pas) or pas <= 0:
-        ui.notify("Pas invalide", color="warning")
-        return
-    envoyer_commande("jog", axe=axe_manuel.value, um=sens * float(pas))
-
-
-def appliquer_cible(milieu=False):
-    px = None if milieu or not est_nombre(cible_entree.value) else float(cible_entree.value)
-    envoyer_commande("cible", px=px)
-
-
-# MISE À JOUR DE L'AFFICHAGE
-
-def fmt(valeur, format_, unite=""):
-    return f"{valeur:{format_}}{unite}" if est_nombre(valeur) else "—"
-
-
-def rafraichir():
-    mesure = lire("mesure_fibre")
-    asservissement = lire("etat_asservissement")
-    position = lire("current_position")
-    suivi.ajouter(mesure, asservissement, position)
-
-    cadence = suivi.cadence_camera()
-    etat_camera.set_text("Caméra : " + (f"{cadence:.0f} images/s" if cadence else "pas d'image"))
-
-    if mesure:
-        diametre.set_text(fmt(mesure.get("diametre_um"), ".1f", " µm"))
-        centre.set_text(fmt(mesure.get("y_centre_px"), ".1f", " px"))
-        latence.set_text(fmt(mesure.get("latence_ms"), ".0f", " ms"))
-        bords.set_text("trouvés" if mesure.get("diametre_ok") else "non trouvés")
-        bords.classes(replace="text-2xl font-bold " + ("text-green-600" if mesure.get("diametre_ok") else "text-red-500"))
-
-    if isinstance(position, dict):
-        platines.set_text("   ".join(f"{axe} = {um:.1f} µm" for axe, um in position.items()))
-
-    if asservissement:
-        actif = asservissement.get("actif")
-        etat_asserv.set_text("EN MARCHE" if actif else "ARRÊTÉ")
-        etat_asserv.classes(replace="text-xl font-bold " + ("text-green-600" if actif else "text-slate-500"))
-        erreur.set_text(fmt(asservissement.get("erreur_um"), "+.2f", " µm"))
-        message.set_text(asservissement.get("message", ""))
-        details = []
-        if asservissement.get("etalonne"):
-            details.append(f"axe {asservissement['axe']}, {asservissement['px_par_um']:+.3f} px/µm")
-        cible = asservissement.get("cible_px")
-        details.append("cible : " + ("milieu de l'image" if cible is None else f"{cible:.0f} px"))
-        etalonnage.set_text(" | ".join(details))
-    else:
-        etat_asserv.set_text("stepper non lancé")
-
-
-def rafraichir_graphique():
-    if not suivi.historique:
-        return
-    t_fin = suivi.historique[-1][0]
-    graphique.options["series"][0]["data"] = [[round(t - t_fin, 2), y] for t, y, _, _ in suivi.historique]
-    graphique.options["series"][1]["data"] = [[round(t - t_fin, 2), c] for t, _, c, _ in suivi.historique]
-    graphique.options["series"][2]["data"] = [[round(t - t_fin, 2), p] for t, _, _, p in suivi.historique]
-    graphique.update()
-
-
-# PAGE
-
-ui.add_head_html("""
-<style>
-body { background: #F1F5F9; font-family: Inter, Arial, sans-serif; margin: 0; }
-.header { background: #1E293B; }
-.panel { background: white; border-radius: 14px; border: 1px solid #E2E8F0; }
-.video-frame { width: 100%; background: #0F172A; border-radius: 10px; }
-</style>
-""")
-
-with ui.row().classes("header w-full items-center justify-between px-6 py-4"):
-    with ui.row().classes("items-center gap-3"):
-        ui.icon("center_focus_strong", size="28px", color="white")
-        with ui.column().classes("gap-0"):
-            ui.label("Auto-positionnement de la fibre").classes("text-white text-xl font-bold")
-            ui.label("Caméra IDS · filtrage · platine Zaber").classes("text-slate-300 text-xs")
-    etat_camera = ui.label("Caméra : —").classes("text-slate-300 font-semibold")
-
-with ui.element("div").style("display: grid; grid-template-columns: 280px minmax(0, 1fr) 260px; gap: 16px;"
-                             "width: 100%; padding: 16px; align-items: start; box-sizing: border-box;"):
-
-    # gauche : asservissement et cible
-    with ui.column().classes("w-full min-w-0 gap-4"):
-        with ui.card().classes("panel w-full"):
-            ui.label("Asservissement").classes("text-lg font-semibold")
-            etat_asserv = ui.label("—").classes("text-xl font-bold")
-            with ui.row().classes("w-full"):
-                ui.button("Start", icon="play_arrow", on_click=lambda: envoyer_commande("start")) \
-                    .props("color=positive").classes("flex-grow")
-                ui.button("Stop", icon="stop", on_click=lambda: envoyer_commande("stop")) \
-                    .props("color=negative").classes("flex-grow")
-            etalonnage = ui.label("").classes("text-slate-500 text-xs")
-            message = ui.label("").classes("text-sm")
-
-        with ui.card().classes("panel w-full"):
-            ui.label("Cible").classes("text-lg font-semibold")
-            cible_entree = ui.number("Ligne cible (px)", value=600, min=0, max=1200, step=10).classes("w-full")
-            with ui.row().classes("w-full"):
-                ui.button("Appliquer", on_click=lambda: appliquer_cible()).classes("flex-grow")
-                ui.button("Milieu", on_click=lambda: appliquer_cible(milieu=True)).props("outline").classes("flex-grow")
-
-        with ui.card().classes("panel w-full"):
-            ui.label("Image").classes("text-lg font-semibold")
-            ui.button("Capturer l'image", icon="photo_camera", on_click=capturer_image).classes("w-full")
-
-    # centre : vidéo, mesures, graphique
-    with ui.column().classes("w-full min-w-0 gap-4"):
-        with ui.card().classes("panel w-full"):
-            with ui.row().classes("w-full items-center justify-between"):
-                ui.label("Vue en direct").classes("text-lg font-semibold")
-                ui.label("rouge : bord haut · bleu : bord bas · vert : centre · magenta : cible") \
-                    .classes("text-slate-500 text-sm")
-            ui.image("/video").classes("video-frame")
-
-        with ui.row().classes("w-full gap-4"):
-            for titre in ("Diamètre", "Centre de la fibre", "Erreur", "Bords", "Latence"):
-                with ui.card().classes("panel"):
-                    ui.label(titre).classes("text-slate-500 text-sm")
-                    valeur = ui.label("—").classes("text-2xl font-bold")
-                if titre == "Diamètre":
-                    diametre = valeur
-                elif titre == "Centre de la fibre":
-                    centre = valeur
-                elif titre == "Erreur":
-                    erreur = valeur
-                elif titre == "Bords":
-                    bords = valeur
-                else:
-                    latence = valeur
-
-        with ui.card().classes("panel w-full"):
-            ui.label(f"Historique ({HISTORIQUE_S} s)").classes("text-lg font-semibold")
-            graphique = ui.echart({
-                "animation": False,
-                "tooltip": {"trigger": "axis"},
-                "legend": {"data": ["centre de la fibre (px)", "cible (px)", "platine (µm)"]},
-                "xAxis": {"type": "value", "name": "s", "min": -HISTORIQUE_S, "max": 0},
-                "yAxis": [{"type": "value", "name": "px", "scale": True},
-                          {"type": "value", "name": "µm", "scale": True}],
-                "series": [
-                    {"name": "centre de la fibre (px)", "type": "line", "showSymbol": False, "data": []},
-                    {"name": "cible (px)", "type": "line", "showSymbol": False, "data": [],
-                     "lineStyle": {"type": "dashed"}},
-                    {"name": "platine (µm)", "type": "line", "showSymbol": False, "data": [], "yAxisIndex": 1},
-                ],
-            }).classes("w-full h-64")
-
-    # droite : platines et déplacement manuel
-    with ui.column().classes("w-full min-w-0 gap-4"):
-        with ui.card().classes("panel w-full"):
-            ui.label("Platines").classes("text-lg font-semibold")
-            platines = ui.label("—").classes("text-sm font-mono")
-
-        with ui.card().classes("panel w-full items-center"):
-            ui.label("Déplacement manuel").classes("text-lg font-semibold")
-            ui.label("arrête l'asservissement").classes("text-slate-500 text-xs")
-            axe_manuel = ui.toggle(["y", "x"], value="y")
-            pas_manuel = ui.number("Pas (µm)", value=10, min=0.1, max=500, step=1).classes("w-full")
-            with ui.row().classes("w-full justify-center"):
-                ui.button("−", on_click=lambda: deplacement_manuel(-1)).props("color=primary").classes("text-xl w-20")
-                ui.button("+", on_click=lambda: deplacement_manuel(+1)).props("color=primary").classes("text-xl w-20")
-
-ui.timer(0.25, rafraichir)
-ui.timer(0.5, rafraichir_graphique)
-
-
-async def surveiller_arret():
-    """main.py demande l'arrêt (arret_demande) : on ferme l'interface, même sans navigateur ouvert."""
-    while not lire("arret_demande", False):
+# ===============================================================
+# START
+# ===============================================================
+async def watch_stop_request():
+    """main.py asks the programs to stop (arret_demande): close the interface, even without a browser."""
+    while not read("arret_demande", False):
         await asyncio.sleep(0.5)
     print("Arrêt de l'interface", flush=True)
-    # le serveur web attend la fermeture des navigateurs encore connectés : on force la sortie
-    # (l'interface n'a pas de fichier à fermer)
-    threading.Timer(2, os._exit, args=(0,)).start()
+    threading.Timer(2, os._exit, args=(0,)).start()     # the web server waits for open browsers
     app.shutdown()
 
 
 if __name__ in {"__main__", "__mp_main__"}:
-    if not getattr(app, "surveillance_arret", False):     # le script peut être réexécuté par NiceGUI
-        app.surveillance_arret = True
-        app.on_startup(lambda: background_tasks.create(surveiller_arret()))
-        print("Lancement de l'interface : http://localhost:%d" % PORT_WEB, flush=True)
-    ui.run(port=PORT_WEB, title="Auto-pos fibre", reload=False, show=os.environ.get("AUTOPOS_SANS_NAVIGATEUR") is None)
+    # NiceGUI runs this script again for every browser page: the controller, the /video route and
+    # the stop watcher are created only once, the page (FiberGUI) is built every time.
+    if getattr(app, "fiber_controller", None) is None:
+        print(f"Lancement de l'interface : http://localhost:{PORT}", flush=True)
+        app.fiber_controller = FiberController()
+        FiberGUI.register_video_route(app.fiber_controller)
+        app.on_startup(lambda: background_tasks.create(watch_stop_request()))
+        app.on_shutdown(app.fiber_controller.close)
+    FiberGUI(app.fiber_controller).run()

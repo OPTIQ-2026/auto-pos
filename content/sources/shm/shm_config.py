@@ -102,6 +102,14 @@ SHARED_VARIABLES = {
         "size": 4096,
     },
 
+    # Interface -> caméra : réglages demandés {"id": n, "exposure": ms, "gain": g, "frame_rate": fps,
+    # "black_level": niveau} (seules les clés présentes sont appliquées). Les valeurs réellement
+    # appliquées sont recopiées dans camera_frame.
+    "reglages_camera": {
+        "initial_value": {"id": 0},
+        "size": 4096,
+    },
+
     # Stepper -> interface : état de l'asservissement
     #   actif, etalonne, axe, px_par_um, cible_px, position_px, erreur_um, message, t.
     "etat_asservissement": {
