@@ -49,18 +49,16 @@ import filtrage_to_shm_header as shm
 from filtrage import DOSSIER, UM_PAR_PIXEL, Suivi, dessiner_vue, mesurer_image
 
 
-AFFICHAGE = True            # fenêtre de contrôle (image + profil) ; 'q' pour arrêter
-AFFICHER_TOUTES_LES = 5     # n'afficher qu'une image traitée sur N (cv2.imshow coûte du temps)
-ATTENTE_S = 0.002           # pause quand aucune nouvelle image n'est arrivée
-BILAN_TOUTES_LES = 100      # bilan des temps dans la console toutes les N images traitées
+AFFICHAGE = True
+AFFICHER_TOUTES_LES = 5   # 1 image sur 5, sinon imshow ralentit
+ATTENTE_S = 0.002
+BILAN_TOUTES_LES = 100
 ENREGISTRER_CSV = True
-MARGE_APRES_MOUVEMENT_S = 0.1   # suivi remis à zéro jusqu'à 0,1 s après la fin d'un mouvement
+MARGE_APRES_MOUVEMENT_S = 0.1
 
-# vidéo de la vue du filtrage (bords, cible du stepper, position de la platine), à cadence fixe
-# pour être relue en temps réel sans ralentir le filtrage
 ENREGISTRER_VIDEO = True
 VIDEO_FPS = 10
-DOSSIER_VIDEO = os.path.join(os.path.expanduser("~"), "Videos", "auto-pos")   # hors OneDrive (fichiers lourds)
+DOSSIER_VIDEO = os.path.join(os.path.expanduser("~"), "Videos", "auto-pos")   # hors OneDrive
 
 
 def resultats(mesure, hauteur_image):
@@ -111,7 +109,7 @@ def vue_complete(image, I, mesure):
     """
     vue = dessiner_vue(image, I, mesure)
     H, W = image.shape
-    y_cible = H // 4                          # milieu de l'image, dans la vue réduite de moitié
+    y_cible = H // 4   # vue réduite de moitié
     cv2.line(vue, (0, y_cible), (W // 2, y_cible), (255, 0, 255), 1)
     cv2.putText(vue, "cible", (W // 2 - 60, y_cible - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 0, 255), 2)
 
@@ -145,9 +143,9 @@ class EnregistreurVideo:
                                          (vue.shape[1], vue.shape[0]))
             self.prochaine = maintenant
             print(f"Enregistrement de la vidéo dans {self.chemin}", flush=True)
-        if maintenant - self.prochaine > 1:       # long arrêt des images : on ne rattrape pas
+        if maintenant - self.prochaine > 1:
             self.prochaine = maintenant
-        while self.prochaine <= maintenant:       # duplique si on a pris du retard (lecture en temps réel)
+        while self.prochaine <= maintenant:   # répète la vue si on est en retard
             self.video.write(vue)
             self.prochaine += 1 / VIDEO_FPS
 
@@ -169,7 +167,7 @@ def main():
     print(f"Échelle : {UM_PAR_PIXEL:.4f} µm par pixel")
 
     suivi = Suivi()
-    dernier_id = -1         # valeur initiale de frame_id : aucune image publiée
+    dernier_id = -1   # aucune image
     nb_traitees = 0
     nb_sautees_total = 0
     durees, latences, nb_sautees_bilan = [], [], 0
@@ -179,7 +177,7 @@ def main():
 
     try:
         while True:
-            if time.time() >= prochain_test_arret:   # main.py demande l'arrêt : on ferme proprement
+            if time.time() >= prochain_test_arret:
                 prochain_test_arret = time.time() + 0.5
                 if shm.get("arret_demande"):
                     break
@@ -188,15 +186,13 @@ def main():
                 time.sleep(ATTENTE_S)
                 continue
 
-            # L'id contenu dans camera_frame fait foi (la caméra a pu publier une image
-            # plus récente entre les deux lectures ; on traite alors directement celle-là).
             frame = shm.get("camera_frame")
             frame_id = frame["frame_id"]
             nb_sautees = max(frame_id - dernier_id - 1, 0) if dernier_id >= 0 else 0
             nb_sautees_total += nb_sautees
             dernier_id = frame_id
 
-            # la fibre a pu bouger de plus que les fenêtres de suivi : on la recherche partout
+            # la fibre a pu sauter, on la recherche partout
             bouge = pendant_mouvement(frame)
             if bouge:
                 suivi = Suivi()
@@ -221,7 +217,7 @@ def main():
                 "saturee": frame["saturee"],
                 "pendant_mouvement": bouge,
             }
-            # + le profil I(y), pour que l'interface dessine la même vue (pas dans le CSV)
+            # profil pour l'interface
             shm.set("mesure_fibre", {**ligne, "profil": I.astype(np.float32)})
 
             if fichier is not None:
