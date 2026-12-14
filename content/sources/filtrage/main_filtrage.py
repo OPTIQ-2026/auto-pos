@@ -28,6 +28,8 @@ Pour chaque image traitée, écriture de mesure_fibre :
         "pendant_mouvement",       # image prise pendant / juste après un mouvement de la platine
     }
 
+Puis écriture de fibre_detectee : {"detectee", "frame_id", "t_capture"} (voir detecter_fibre dans filtrage.py).
+
 Toutes les mesures sont aussi enregistrées dans filtrage/mesures/mesures_<date>.csv (séparateur ;),
 une ligne par image, écrite tout de suite (rien n'est perdu si le programme est arrêté brutalement).
 
@@ -46,7 +48,7 @@ import cv2
 import numpy as np
 
 import filtrage_to_shm_header as shm
-from filtrage import DOSSIER, UM_PAR_PIXEL, Suivi, dessiner_vue, mesurer_image
+from filtrage import DOSSIER, UM_PAR_PIXEL, Suivi, dessiner_vue, detecter_fibre, mesurer_image
 
 
 AFFICHAGE = True
@@ -219,6 +221,11 @@ def main():
             }
             # profil pour l'interface
             shm.set("mesure_fibre", {**ligne, "profil": I.astype(np.float32)})
+            shm.set("fibre_detectee", {
+                "detectee": detecter_fibre(mesure, suivi),
+                "frame_id": frame_id,
+                "t_capture": frame["t_capture"],
+            })
 
             if fichier is not None:
                 if ecrivain is None:

@@ -80,6 +80,12 @@ SHARED_VARIABLES = {
         "size": DEFAULT_SHM_SIZE,
     },
 
+    # La fibre est-elle dans l'image ? Pour le balayage de la platine.
+    "fibre_detectee": {
+        "initial_value": {"detectee": False, "frame_id": -1, "t_capture": None},
+        "size": 1024,
+    },
+
     # Stepper -> filtrage / interface
 
     # État des platines Zaber (temps en time.time()).
