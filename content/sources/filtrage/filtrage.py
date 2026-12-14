@@ -1,12 +1,15 @@
 """
 Mesure du diamètre d'une fibre optique avec la caméra IDS ou une vidéo .avi.
 
-Sur l'image, le bord haut de la fibre est une ligne claire, le bord bas une ligne sombre,
-et le cœur donne deux lignes sombres plus faibles au milieu.
+Aspect des bords (ASPECT_BORDS) :
+    "marches" (caméra du banc) : fond clair, chaque bord est une marche nette (clair -> sombre
+              en haut, sombre -> clair en bas). On cherche les bords sur la dérivée du profil.
+    "lignes"  (vidéo test) : le bord haut est une ligne claire, le bord bas une ligne sombre.
+Dans les deux cas le cœur donne deux lignes sombres plus faibles au milieu (cherchées sur le DoG).
 
 Pour chaque image :
 
-1. filtre DoG pour enlever le fond
+1. filtre DoG pour enlever le fond (et dérivée verticale pour les bords en "marches")
 2. profil d'intensité I(y), corrigé de l'inclinaison de la fibre
 3. position des deux bords et des deux lignes du cœur
 4. diamètre, taille du cœur et décentrage
@@ -25,40 +28,41 @@ import numpy as np
 
 # PARAMÈTRES
 
-DOSSIER = os.path.dirname(os.path.abspath(__file__))  # les fichiers sont lus/écrits à côté du script
+DOSSIER = os.path.dirname(os.path.abspath(__file__))
 
-# source des images
-VIDEO = "test-video-1.avi"   # mettre None pour utiliser la caméra
-EXPOSITION_MS = 10.0         # utilisé seulement avec la caméra
+VIDEO = None   # None = caméra, sinon nom de la vidéo
+EXPOSITION_MS = 17.0
 GAIN = 1.0
 
 # échelle
-TAILLE_PIXEL_CAPTEUR_UM = 5.86   # pixel de la caméra IDS U3-3260CP-C-HQ Rev.2.2 (capteur Sony IMX249)
-GROSSISSEMENT = 36               # calé pour retrouver 125 um sur la vidéo test
+TAILLE_PIXEL_CAPTEUR_UM = 5.86   # caméra IDS U3-3260CP
+GROSSISSEMENT = 19.31   # étalonné sur la gaine (125 um = 411,9 px), 36 pour la vidéo test
 UM_PAR_PIXEL = TAILLE_PIXEL_CAPTEUR_UM / GROSSISSEMENT
-# à remplacer par la valeur mesurée sur une mire avec etalonnage.py (ligne à recopier affichée)
+# à mesurer sur une mire avec etalonnage.py
 
-# filtre DoG
-SIGMA1 = 2    # petit flou, garde les bords
-SIGMA2 = 10   # gros flou, sert à enlever le fond
+SIGMA1 = 2   # petit flou, garde les bords
+SIGMA2 = 10   # gros flou, enlève le fond
+
+ASPECT_BORDS = "marches"   # "lignes" pour la vidéo test
 
 # inclinaison de la fibre
-NB_BANDES = 16       # nombre de bandes verticales
-MEMOIRE_PENTE = 15   # on prend la médiane de la pente sur les 15 dernières images
+NB_BANDES = 16
+MEMOIRE_PENTE = 15   # médiane sur 15 images
 
 # recherche des bords
-MARGE_BORD = 3 * SIGMA2     # on ne cherche pas trop près du bord de l'image (artefacts du flou)
-FENETRE_SUIVI_HAUT = 50     # le bord haut est cherché à +/- 50 px de l'image d'avant
-FENETRE_SUIVI_BAS = 10      # pareil pour le bord bas, à +/- 10 px
-DIAMETRE_ATTENDU_UM = 125   # gaine d'une fibre standard
-TOLERANCE_UM = 15           # le bord bas est cherché entre 110 et 140 um sous le bord haut
-SEUIL_HAUT = 3.0            # en dessous, la ligne claire est trop faible pour être mesurée
-SEUIL_BAS = 1.5             # pareil pour la ligne sombre
+MARGE_BORD = 3 * SIGMA2
+FENETRE_SUIVI_HAUT = 50   # px
+FENETRE_SUIVI_BAS = 10   # px
+DIAMETRE_ATTENDU_UM = 125   # gaine standard
+TOLERANCE_UM = 15
+SEUIL_HAUT = 3.0   # contraste minimal
+SEUIL_BAS = 1.5
+ECHECS_AVANT_RECHERCHE = 3   # images ratées avant de rechercher partout
 
-# recherche des deux lignes du cœur (deux creux sombres de part et d'autre du centre de la fibre)
-COEUR_ZONE_UM = (2, 20)     # chaque ligne est cherchée entre 2 et 20 um du centre de la fibre
-FENETRE_SUIVI_COEUR = 10    # puis à +/- 10 px de sa position sur l'image d'avant
-SEUIL_COEUR = 0.8           # en dessous, la ligne du cœur est trop faible pour être mesurée
+# lignes du cœur
+COEUR_ZONE_UM = (2, 20)   # distance au centre de la fibre
+FENETRE_SUIVI_COEUR = 10   # px
+SEUIL_COEUR = 0.8
 
 
 # SOURCE DES IMAGES
@@ -92,6 +96,7 @@ class LecteurVideo:
         if self.fps <= 0:
             self.fps = 30.0
         self.attente_ms = int(1000 / self.fps)
+        self.nb_lues = 0
         nb_images = int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT))
         print(f"Vidéo ouverte : {nb_images} images à {self.fps:.1f} images/s")
 
@@ -115,7 +120,19 @@ class LecteurVideo:
             return None
         if frame.ndim == 3:
             frame = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        self.nb_lues += 1
         return frame
+
+    def get_image_horodatee(self):
+        """
+        Comme CameraPeak.get_image_horodatee : (image, infos), avec un temps tiré de la cadence de la vidéo.
+
+        Returns:
+            tuple: (image ou None à la fin, {"t_camera": s, "frame_id_camera": numéro d'image lue}).
+        """
+        frame = self.get_image()
+        n = self.nb_lues - 1
+        return frame, {"t_camera": n / self.fps, "frame_id_camera": n}
 
     def close(self):
         """Ferme la vidéo."""
@@ -136,7 +153,7 @@ def ouvrir_source(video=VIDEO):
         chemin = video if os.path.isabs(video) else os.path.join(DOSSIER, video)
         return LecteurVideo(chemin)
 
-    from Camera import CameraPeak   # import ici pour ne pas avoir besoin d'IDS peak avec une vidéo
+    from camera_connection import CameraPeak   # pas besoin d'IDS peak avec une vidéo
     camera = CameraPeak()
     camera.set_exposure(EXPOSITION_MS)
     camera.set_gain(GAIN)
@@ -177,10 +194,27 @@ def profils_par_bande(dog):
     return B, xc
 
 
+def est_extremum(P, k):
+    """
+    Vrai si k est un vrai sommet ou un vrai creux du profil, et pas seulement la plus grande
+    (ou plus petite) valeur d'une fenêtre de recherche, prise sur une pente au bord de la fenêtre.
+
+    Args:
+        P (numpy.ndarray): Profil.
+        k (int): Indice à tester.
+
+    Returns:
+        bool: True si P[k] dépasse ses deux voisins du même côté (égalité permise avec un seul).
+    """
+    a, b, c = P[k - 1], P[k], P[k + 1]
+    return bool((b >= a and b >= c or b <= a and b <= c) and not a == b == c)
+
+
 def affiner(P, k):
     """
     Position d'un maximum ou d'un minimum au dixième de pixel :
     sommet de la parabole qui passe par k et ses deux voisins.
+    Si k n'est pas un extremum, le sommet de la parabole peut être très loin : on garde k.
 
     Args:
         P (numpy.ndarray): Profil.
@@ -189,11 +223,10 @@ def affiner(P, k):
     Returns:
         float: Position précise (px).
     """
-    a, b, c = P[k - 1], P[k], P[k + 1]
-    denominateur = a - 2 * b + c
-    if denominateur == 0:
+    if not est_extremum(P, k):
         return float(k)
-    return k + 0.5 * (a - c) / denominateur
+    a, b, c = P[k - 1], P[k], P[k + 1]
+    return k + 0.5 * (a - c) / (a - 2 * b + c)
 
 
 def mesurer_pente(B, xc, y_haut, rayon=15):
@@ -244,14 +277,16 @@ def trouver_bord_haut(I, y_precedent=None):
             on cherche seulement à +/- FENETRE_SUIVI_HAUT autour.
 
     Returns:
-        tuple: (y, contraste) position du bord (px) et hauteur du pic.
+        tuple: (y, contraste) position du bord (px) et hauteur du pic,
+            contraste 0 (non fiable) si le maximum est au bord de la zone, sans vrai pic.
     """
     debut, fin = MARGE_BORD, len(I) - MARGE_BORD
-    if y_precedent is not None:   # on cherche près de la position de l'image d'avant
+    if y_precedent is not None:
         debut = max(debut, int(y_precedent) - FENETRE_SUIVI_HAUT)
         fin = min(fin, int(y_precedent) + FENETRE_SUIVI_HAUT + 1)
     k = debut + int(np.argmax(I[debut:fin]))
-    return affiner(I, k), float(I[k])
+    contraste = float(I[k]) if est_extremum(I, k) else 0.0
+    return affiner(I, k), contraste
 
 
 def chercher_creux(I, debut, fin, y_precedent=None, fenetre=FENETRE_SUIVI_BAS):
@@ -269,7 +304,8 @@ def chercher_creux(I, debut, fin, y_precedent=None, fenetre=FENETRE_SUIVI_BAS):
 
     Returns:
         tuple: (y, contraste) position du creux (px) et sa profondeur,
-            (nan, 0) si la zone sort de l'image.
+            (nan, 0) si la zone sort de l'image,
+            contraste 0 (non fiable) si le minimum est au bord de la zone, sans vrai creux.
     """
     debut = max(debut, MARGE_BORD)
     fin = min(fin, len(I) - MARGE_BORD)
@@ -281,7 +317,8 @@ def chercher_creux(I, debut, fin, y_precedent=None, fenetre=FENETRE_SUIVI_BAS):
     if fin - debut < 3:
         return np.nan, 0.0
     k = debut + int(np.argmin(I[debut:fin]))
-    return affiner(I, k), -float(I[k])
+    contraste = -float(I[k]) if est_extremum(I, k) else 0.0
+    return affiner(I, k), contraste
 
 
 def trouver_bord_bas(I, y_haut, y_precedent=None):
@@ -336,11 +373,13 @@ class Suivi:
         y_bas (float or None): Bord bas sur l'image d'avant (px), None si perdu.
         y_coeur (tuple): Lignes du cœur sur l'image d'avant (px), (None, None) si perdues.
         pentes (list): Dernières pentes mesurées.
+        echecs_haut (int): Nombre d'images de suite où le bord haut n'a pas été trouvé.
     """
     y_haut: float = None
     y_bas: float = None
     y_coeur: tuple = (None, None)
     pentes: list = field(default_factory=list)
+    echecs_haut: int = 0
 
 
 def estimer_pente(B, xc, suivi):
@@ -434,14 +473,24 @@ def mesurer_image(img, suivi, t):
     Returns:
         tuple: (mesure, I) le résultat (Mesure) et le profil corrigé.
     """
-    dog = filtrer_dog(img.astype(np.float32))   # en float sinon les valeurs négatives du DoG sont perdues
-    B, xc = profils_par_bande(dog)
-    pente = estimer_pente(B, xc, suivi)
-    I = profil_recale(B, xc, pente)
+    img = img.astype(np.float32)   # le DoG a des valeurs négatives
+    flou = cv2.GaussianBlur(img, (0, 0), SIGMA1)
+    dog = flou - cv2.GaussianBlur(img, (0, 0), SIGMA2)
+    B_dog, xc = profils_par_bande(dog)
+
+    if ASPECT_BORDS == "marches":
+        # avec -dérivée, le bord haut devient un maximum et le bord bas un minimum
+        B_bords = -np.gradient(profils_par_bande(flou)[0], axis=1)
+    else:
+        B_bords = B_dog
+
+    pente = estimer_pente(B_bords, xc, suivi)
+    I = profil_recale(B_bords, xc, pente)
+    I_coeur = profil_recale(B_dog, xc, pente) if B_bords is not B_dog else I
 
     y_haut, c_haut = trouver_bord_haut(I, suivi.y_haut)
     y_bas, c_bas = trouver_bord_bas(I, y_haut, suivi.y_bas)
-    (y_c1, c_c1), (y_c2, c_c2) = trouver_coeur(I, y_haut, suivi.y_coeur)
+    (y_c1, c_c1), (y_c2, c_c2) = trouver_coeur(I_coeur, y_haut, suivi.y_coeur)
     c_coeur = min(c_c1, c_c2)
 
     haut_ok = c_haut >= SEUIL_HAUT
@@ -452,9 +501,14 @@ def mesurer_image(img, suivi, t):
         y_coeur=(y_c1, y_c2), c_coeur=c_coeur, coeur_ok=haut_ok and c_coeur >= SEUIL_COEUR,
     )
 
-    # si on perd une ligne, on la recherche partout à l'image suivante
+    # bord haut perdu plusieurs fois de suite : on le recherche dans toute l'image
     if mesure.haut_ok:
         suivi.y_haut = y_haut
+        suivi.echecs_haut = 0
+    else:
+        suivi.echecs_haut += 1
+        if suivi.echecs_haut >= ECHECS_AVANT_RECHERCHE:
+            suivi.y_haut = None
     suivi.y_bas = y_bas if mesure.bas_ok else None
     suivi.y_coeur = (y_c1, y_c2) if mesure.coeur_ok else (None, None)
     return mesure, I
@@ -495,10 +549,10 @@ def dessiner_profil(I, H, largeur=300):
         numpy.ndarray: Image BGR H x largeur.
     """
     panneau = np.zeros((H, largeur, 3), dtype=np.uint8)
-    A = I / (np.abs(I).max() + 1e-9)   # entre -1 et 1
+    A = I / (np.abs(I).max() + 1e-9)
     x = (largeur / 2 + A * (largeur / 2 - 10)).astype(np.int32)
     y = np.arange(H, dtype=np.int32)
-    pts = np.column_stack([x, y]).reshape(-1, 1, 2)   # polylines veut des points de forme (N, 1, 2)
+    pts = np.column_stack([x, y]).reshape(-1, 1, 2)   # format de polylines
     cv2.line(panneau, (largeur // 2, 0), (largeur // 2, H), (80, 80, 80), 1)
     cv2.polylines(panneau, [pts], False, (255, 255, 255), 2)
     return panneau
@@ -522,7 +576,7 @@ def dessiner_vue(img, I, m):
     vue = np.hstack([img_couleur, dessiner_profil(I, H)])
 
     gris = (150, 150, 150)
-    lignes = ((m.y_haut, (0, 0, 255), m.haut_ok),       # OpenCV est en BGR
+    lignes = ((m.y_haut, (0, 0, 255), m.haut_ok),   # BGR
               (m.y_bas, (255, 128, 0), m.bas_ok),
               (m.y_coeur[0], (0, 200, 0), m.coeur_ok),
               (m.y_coeur[1], (0, 200, 0), m.coeur_ok))
@@ -535,7 +589,7 @@ def dessiner_vue(img, I, m):
         cv2.line(vue, (0, y_gauche), (W, y_droite), couleur, 2)
         cv2.line(vue, (W, int(round(y_ligne))), (vue.shape[1], int(round(y_ligne))), couleur, 2)
 
-    # pas d'accents ni de µ dans putText, OpenCV ne les affiche pas
+    # putText n'affiche pas les accents
     if m.bas_ok:
         texte1 = (f"t = {m.t:5.1f} s   diametre = {m.diametre_px:5.1f} px"
                   f" = {m.diametre_px * UM_PAR_PIXEL:5.1f} um")
@@ -549,7 +603,7 @@ def dessiner_vue(img, I, m):
     for i, texte in enumerate((texte1, texte2, texte3)):
         cv2.putText(vue, texte, (20, 60 * (i + 1)), cv2.FONT_HERSHEY_SIMPLEX, 1.6, (0, 255, 255), 3)
 
-    return cv2.resize(vue, None, fx=0.5, fy=0.5)   # sinon la fenêtre est plus grande que l'écran
+    return cv2.resize(vue, None, fx=0.5, fy=0.5)
 
 
 # RÉSULTATS
@@ -629,30 +683,26 @@ def tracer_resultats(res):
     t = res["t_s"]
     _, (ax1, ax2, ax3, ax4) = plt.subplots(4, 1, sharex=True, figsize=(8, 10))
 
-    # position des deux bords et des deux lignes du cœur
     ax1.plot(t, res["y_haut_px"] * UM_PAR_PIXEL, color="tab:red", label="bord haut (ligne claire)")
     ax1.plot(t, res["y_bas_px"] * UM_PAR_PIXEL, color="tab:blue", label="bord bas (ligne sombre)")
     ax1.plot(t, res["y_coeur_haut_px"] * UM_PAR_PIXEL, color="tab:green", label="lignes du cœur")
     ax1.plot(t, res["y_coeur_bas_px"] * UM_PAR_PIXEL, color="tab:green")
     ax1.set_ylabel("position y [µm]")
     ax1.set_title("Étape 4 : bords et diamètre de la fibre au cours du temps")
-    ax1.invert_yaxis()   # dans une image y va vers le bas
+    ax1.invert_yaxis()
     ax1.legend()
 
-    # diamètre
     ax2.plot(t, res["diametre_um"], color="tab:purple")
     ax2.axhline(DIAMETRE_ATTENDU_UM, color="gray", linestyle="--", label="valeur attendue")
     ax2.set_ylabel("diamètre [µm]")
     ax2.legend()
 
-    # cœur
     ax3.plot(t, res["coeur_um"], color="tab:green", label="distance entre les lignes du cœur")
     ax3.plot(t, res["decentrage_um"], color="tab:olive", label="décentrage du cœur")
     ax3.axhline(0, color="gray", linewidth=0.8)
     ax3.set_ylabel("cœur [µm]")
     ax3.legend()
 
-    # contraste des lignes, avec les seuils en pointillés
     ax4.plot(t, res["contraste_haut"], color="tab:red", label="ligne claire")
     ax4.plot(t, res["contraste_bas"], color="tab:blue", label="ligne sombre")
     ax4.plot(t, res["contraste_coeur"], color="tab:green", label="cœur (plus faible des deux)")
@@ -689,15 +739,13 @@ def main():
     try:
         source.start()
 
-        # étape 1 : première image
         img = source.get_image()
         if img is None:
             raise RuntimeError("La source n'a donné aucune image.")
         afficher_premiere_image(img)
         if est_video:
-            source.revenir_au_debut()   # pour mesurer aussi la première image
+            source.revenir_au_debut()
 
-        # étapes 2 à 4 sur toutes les images
         suivi = Suivi()
         t0 = time.perf_counter()
         while True:
@@ -712,7 +760,6 @@ def main():
             if cv2.waitKey(attente_ms) & 0xFF == ord("q"):
                 break
     finally:
-        # on ferme toujours la source, même si le programme plante
         source.close()
         cv2.destroyAllWindows()
 
