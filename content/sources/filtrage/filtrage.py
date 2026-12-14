@@ -198,10 +198,27 @@ def profils_par_bande(dog):
     return B, xc
 
 
+def est_extremum(P, k):
+    """
+    Vrai si k est un vrai sommet ou un vrai creux du profil, et pas seulement la plus grande
+    (ou plus petite) valeur d'une fenêtre de recherche, prise sur une pente au bord de la fenêtre.
+
+    Args:
+        P (numpy.ndarray): Profil.
+        k (int): Indice à tester.
+
+    Returns:
+        bool: True si P[k] dépasse ses deux voisins du même côté (égalité permise avec un seul).
+    """
+    a, b, c = P[k - 1], P[k], P[k + 1]
+    return bool((b >= a and b >= c or b <= a and b <= c) and not a == b == c)
+
+
 def affiner(P, k):
     """
     Position d'un maximum ou d'un minimum au dixième de pixel :
     sommet de la parabole qui passe par k et ses deux voisins.
+    Si k n'est pas un extremum, le sommet de la parabole peut être très loin : on garde k.
 
     Args:
         P (numpy.ndarray): Profil.
@@ -210,11 +227,10 @@ def affiner(P, k):
     Returns:
         float: Position précise (px).
     """
-    a, b, c = P[k - 1], P[k], P[k + 1]
-    denominateur = a - 2 * b + c
-    if denominateur == 0:
+    if not est_extremum(P, k):
         return float(k)
-    return k + 0.5 * (a - c) / denominateur
+    a, b, c = P[k - 1], P[k], P[k + 1]
+    return k + 0.5 * (a - c) / (a - 2 * b + c)   # toujours à moins d'un demi-pixel de k
 
 
 def mesurer_pente(B, xc, y_haut, rayon=15):
@@ -265,14 +281,16 @@ def trouver_bord_haut(I, y_precedent=None):
             on cherche seulement à +/- FENETRE_SUIVI_HAUT autour.
 
     Returns:
-        tuple: (y, contraste) position du bord (px) et hauteur du pic.
+        tuple: (y, contraste) position du bord (px) et hauteur du pic,
+            contraste 0 (non fiable) si le maximum est au bord de la zone, sans vrai pic.
     """
     debut, fin = MARGE_BORD, len(I) - MARGE_BORD
     if y_precedent is not None:   # on cherche près de la position de l'image d'avant
         debut = max(debut, int(y_precedent) - FENETRE_SUIVI_HAUT)
         fin = min(fin, int(y_precedent) + FENETRE_SUIVI_HAUT + 1)
     k = debut + int(np.argmax(I[debut:fin]))
-    return affiner(I, k), float(I[k])
+    contraste = float(I[k]) if est_extremum(I, k) else 0.0
+    return affiner(I, k), contraste
 
 
 def chercher_creux(I, debut, fin, y_precedent=None, fenetre=FENETRE_SUIVI_BAS):
@@ -290,7 +308,8 @@ def chercher_creux(I, debut, fin, y_precedent=None, fenetre=FENETRE_SUIVI_BAS):
 
     Returns:
         tuple: (y, contraste) position du creux (px) et sa profondeur,
-            (nan, 0) si la zone sort de l'image.
+            (nan, 0) si la zone sort de l'image,
+            contraste 0 (non fiable) si le minimum est au bord de la zone, sans vrai creux.
     """
     debut = max(debut, MARGE_BORD)
     fin = min(fin, len(I) - MARGE_BORD)
@@ -302,7 +321,8 @@ def chercher_creux(I, debut, fin, y_precedent=None, fenetre=FENETRE_SUIVI_BAS):
     if fin - debut < 3:
         return np.nan, 0.0
     k = debut + int(np.argmin(I[debut:fin]))
-    return affiner(I, k), -float(I[k])
+    contraste = -float(I[k]) if est_extremum(I, k) else 0.0
+    return affiner(I, k), contraste
 
 
 def trouver_bord_bas(I, y_haut, y_precedent=None):
