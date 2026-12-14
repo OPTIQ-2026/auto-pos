@@ -1,4 +1,4 @@
-"""Prédit le y de la fibre à partir de la caméra partagée, sans ouvrir de matériel."""
+"""Prédit le y de la fibre à partir de la caméra partagée"""
 import math
 import time
 
@@ -8,6 +8,17 @@ import reseau_to_shm_header as shm
 
 
 def traiter(frame, modele):
+    """Estime l'ordonnée du cœur sur une trame déjà acquise.
+
+    Args:
+        frame (dict): Paquet caméra avec frame_id, image Mono8 et, si disponible,
+            t_capture en secondes (horloge du projet).
+        modele (dict): Poids chargés par charger_modele.
+
+    Returns:
+        dict: Numéro et instant de la trame, instant de calcul, estimation
+            fiber_center en pixels ou None et message error si le calcul échoue.
+    """
     resultat = {
         "frame_id": frame["frame_id"],
         "t_capture": frame.get("t_capture"),
@@ -26,11 +37,25 @@ def traiter(frame, modele):
 
 
 def main():
-    modele = charger_modele()
+    """Attend l'activation, puis prédit une fois par nouvelle trame.
+
+    Notes:
+        False met le calcul en pause et efface le dernier résultat sans arrêter
+        le processus. True le reprend sur la dernière image disponible.
+    """
+    modele = None
     dernier_id = -1
-    print("[reseau] En attente de camera_frame (mode observation).", flush=True)
+    print("[reseau] En attente de predict_active = True.", flush=True)
     try:
-        while not shm.get("arret_demande"):
+        # Arrêt du processus géré par le lanceur maître.
+        while True:
+            while not shm.get("predict_active"):
+                if dernier_id != -1:
+                    # Ne pas laisser une ancienne estimation affichée en pause.
+                    shm.publier(None)
+                    dernier_id = -1
+                time.sleep(0.05)
+
             numero = shm.get("frame_id")
             if numero < 0 or numero == dernier_id:
                 time.sleep(0.01)
@@ -40,7 +65,14 @@ def main():
                 # Le producteur peut déjà être en train de publier l'image suivante.
                 time.sleep(0.002)
                 continue
+            if modele is None:
+                modele = charger_modele()
+            # L'activation peut changer pendant le chargement ou le calcul.
+            if not shm.get("predict_active"):
+                continue
             resultat = traiter(frame, modele)
+            if not shm.get("predict_active"):
+                continue
             shm.publier(resultat)
             if dernier_id == -1:
                 print(f"[reseau] Première prédiction : {resultat}", flush=True)
