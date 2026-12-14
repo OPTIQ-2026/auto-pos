@@ -16,8 +16,6 @@ import time
 import numpy as np
 import cv2
 
-# Le pilotage de la caméra (connexion, réglages, start / pause) est dans camera/main_camera.py (Agathe).
-# sources/ est ajouté aussi car main_camera.py importe le paquet shm.
 SOURCES = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for dossier in (os.path.join(SOURCES, "camera"), SOURCES):
     if dossier not in sys.path:
@@ -27,7 +25,7 @@ try:
     from ids_peak import ids_peak
     from ids_peak_ipl import ids_peak_ipl
     from ids_peak import ids_peak_ipl_extension
-except ImportError:      # permet le mode vidéo (VIDEO dans filtrage.py) sur un PC sans IDS peak
+except ImportError:   # mode vidéo sans IDS peak
     ids_peak = None
     Camera = object
 else:
@@ -35,41 +33,24 @@ else:
 
 
 class CameraPeak(Camera):
-    """
-    Classe Camera de camera/main_camera.py, complétée pour le filtrage : images brutes (sans contraste)
-    en niveaux de gris 8 bits (numpy uint8 2D), avec horodatage et numéro d'image.
-
-    Hérités de Camera : set_exposure, set_gain, set_frame_rate, set_black_level, et les valeurs
-    réellement appliquées exposure_ms, gain, frame_rate, black_level, ainsi que width, height, running.
-    """
+    """Caméra de camera/main_camera.py, avec images brutes horodatées pour le filtrage."""
 
     def __init__(self, frame_rate=None, black_level=None):
-        """
-        Ouvre la première caméra trouvée, avec les réglages d'usine, sans démarrer l'acquisition.
-
-        Args:
-            frame_rate (float, optional): Images par seconde ; None = valeur de la caméra.
-                La cadence limite l'exposition maximale (exposition < 1 / cadence).
-            black_level (float, optional): Niveau du noir ; None = valeur de la caméra.
-        """
+        """Ouvre la première caméra trouvée (None = valeur de la caméra)."""
         if ids_peak is None:
             raise ImportError("IDS peak n'est pas installé (pip install ids_peak ids_peak_ipl).")
         super().__init__(frame_rate=frame_rate, black_level=black_level)
-        # Pas de contraste sur les images mesurées : il fausserait le profil et la saturation.
-        # None : l'interface voit que ce réglage n'est pas disponible.
-        self.set_contrast = None
+        self.set_contrast = None   # fausserait les mesures
 
         try:
             self.connect()
-        except IndexError:                                # liste des caméras vide
+        except IndexError:
             ids_peak.Library.Close()
             raise RuntimeError("Aucune caméra trouvée (branchée ? IDS peak Cockpit fermé ?)") from None
         except Exception:
             ids_peak.Library.Close()
             raise
 
-        # Niveaux de gris 8 bits si la caméra le propose (sinon conversion dans get_image_horodatee)
-        # et modes automatiques coupés (sinon exposition / gain sont en lecture seule).
         for nom, valeur in (("PixelFormat", "Mono8"), ("ExposureAuto", "Off"), ("GainAuto", "Off")):
             try:
                 self._nodes.FindNode(nom).SetCurrentEntry(valeur)
@@ -77,13 +58,7 @@ class CameraPeak(Camera):
                 print(f"[info] réglage '{nom}' impossible : {str(e).splitlines()[0][:120]}")
 
     def _set(self, name, value):
-        """
-        Comme Camera._set, mais un réglage impossible n'arrête pas le programme.
-
-        Returns:
-            float: Valeur appliquée ; valeur actuelle si value est None ou si le réglage est en
-                lecture seule ; None si le réglage n'existe pas (sauf l'exposition, indispensable).
-        """
+        """Comme Camera._set, mais un réglage impossible n'arrête pas le programme."""
         try:
             node = self._nodes.FindNode(name)
             if value is None:
@@ -98,9 +73,8 @@ class CameraPeak(Camera):
             print(f"[info] réglage '{name}' impossible : {str(e).splitlines()[0][:120]}")
             return None
 
-    # acquisition
     def start(self):
-        """Démarre (ou redémarre après pause) l'acquisition. Sans effet si elle tourne déjà."""
+        """Démarre (ou redémarre après pause) l'acquisition."""
         if not self.running:
             super().start()
 
