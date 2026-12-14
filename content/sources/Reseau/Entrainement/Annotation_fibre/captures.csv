@@ -1,0 +1,21 @@
+﻿video;fichier_source;image_numero_1_based;temps_s;lot;png
+1;test-video-1_cut (1).mp4;10;1.8;repère;01_reperes/V1_image_010_001.8s.png
+1;test-video-1_cut (1).mp4;18;3.4;repère;01_reperes/V1_image_018_003.4s.png
+1;test-video-1_cut (1).mp4;25;4.8;repère;01_reperes/V1_image_025_004.8s.png
+1;test-video-1_cut (1).mp4;34;6.6;repère;01_reperes/V1_image_034_006.6s.png
+1;test-video-1_cut (1).mp4;47;9.2;repère;01_reperes/V1_image_047_009.2s.png
+1;test-video-1_cut (1).mp4;57;11.2;repère;01_reperes/V1_image_057_011.2s.png
+1;test-video-1_cut (1).mp4;62;12.2;repère;01_reperes/V1_image_062_012.2s.png
+1;test-video-1_cut (1).mp4;75;14.8;repère;01_reperes/V1_image_075_014.8s.png
+1;test-video-1_cut (1).mp4;83;16.4;repère;01_reperes/V1_image_083_016.4s.png
+1;test-video-1_cut (1).mp4;92;18.2;repère;01_reperes/V1_image_092_018.2s.png
+1;test-video-1_cut (1).mp4;100;19.8;repère;01_reperes/V1_image_100_019.8s.png
+1;test-video-1_cut (1).mp4;103;20.4;repère;01_reperes/V1_image_103_020.4s.png
+1;test-video-1_cut (1).mp4;116;23.0;repère;01_reperes/V1_image_116_023.0s.png
+1;test-video-1_cut (1).mp4;129;25.6;repère;01_reperes/V1_image_129_025.6s.png
+1;test-video-1_cut (1).mp4;136;27.0;repère;01_reperes/V1_image_136_027.0s.png
+2;test-video-1_cut.mp4;15;2.8;test;02_test/V2_image_015_002.8s.png
+2;test-video-1_cut.mp4;52;10.2;test;02_test/V2_image_052_010.2s.png
+2;test-video-1_cut.mp4;63;12.4;test;02_test/V2_image_063_012.4s.png
+2;test-video-1_cut.mp4;92;18.2;test;02_test/V2_image_092_018.2s.png
+2;test-video-1_cut.mp4;120;23.8;test;02_test/V2_image_120_023.8s.png
