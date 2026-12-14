@@ -17,6 +17,7 @@
 
 **Variables relatives à l'image acquise :**
 
+    • is_image_ready : TRUE si une image est capturée, FALSE quand elle perd en traitement, redeviens TRUE lorsqu'une nouvelle image ets chargée.
     • current_image : Image captée depuis la caméra.
     • image_width : Largeur de l'image.
     • image_height : Hauteur de l'image.
