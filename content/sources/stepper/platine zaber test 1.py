@@ -18,7 +18,7 @@ with Connection.open_serial_port(PORT) as connexion:
     platine_x = appareils[0]
     platine_y = appareils[1]
     
-        # --- Limites de déplacement (en mm) ---
+        #  Limites de déplacement (en mm) (ne pas laisser la machine mentir c'est 0-25 max killswitch if not)
     X_MIN, X_MAX = 2.0, 20.0
     Y_MIN, Y_MAX = 2.0, 20.0
 
@@ -57,7 +57,7 @@ scan_pause = 0.5      # pause à chaque point pour laisser le temps de mesurer (
     #platine_y.move_absolute(15, Units.LENGTH_MILLIMETRES)
     #print("Déplacement absolu terminé")
     
-        # --- Aller à une position cible (en mm) ---
+        #  Aller à une position cible (en mm) (les coordonné du dernier pain au chocolat connu)
     CIBLE_X = 15.0   # entre 0 et 25
     CIBLE_Y = 10.0   # entre 0 et 25
 
