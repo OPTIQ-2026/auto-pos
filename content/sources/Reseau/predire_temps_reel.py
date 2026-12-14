@@ -49,7 +49,7 @@ def main():
     try:
         # Arrêt du processus géré par le lanceur maître.
         while True:
-            while not shm.get("predict_active"):
+            while shm.get("predict_active"):
                 if dernier_id != -1:
                     # Ne pas laisser une ancienne estimation affichée en pause.
                     shm.publier(None)
