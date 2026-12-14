@@ -1,4 +1,4 @@
-#import interface_to_shm_header as shm
+import interface_to_shm_header as shm
 import sys
 from pathlib import Path
 
@@ -173,7 +173,58 @@ class State:
     tilt_deg: float = float("nan")
     stage_um: float = float("nan")
 
+#-----------------------------------------------------------------------------
+# Modification de fonctions avant FiberController
+#-----------------------------------------------------------------------------
+STAGE_AXIS = "y"
 
+
+def read(name, default=None):
+    """Lit une variable SHM sans interrompre l'interface si elle n'existe pas encore."""
+    try:
+        value = shm.get(name)
+    except Exception:
+        return default
+
+    return default if value is None else value
+
+
+def is_number(x):
+    return isinstance(x, (int, float)) and x == x
+
+
+def contrast(img, factor):
+    """Contraste appliqué uniquement à l'affichage."""
+    if factor == 1:
+        return img
+
+    levels = (np.arange(256) - 127.5) * max(factor, 0.0) + 127.5
+    return np.clip(levels, 0, 255).astype(np.uint8)[img]
+
+
+def mesure_from_shm(m, t):
+    """Reconstruit un objet Mesure à partir des données SHM."""
+    nan = float("nan")
+
+    return Mesure(
+        t=t,
+        pente=m["pente"] if is_number(m["pente"]) else 0.0,
+        y_haut=m["y_haut_px"],
+        c_haut=0.0,
+        haut_ok=m["haut_ok"],
+        y_bas=m["y_bas_px"],
+        c_bas=0.0,
+        bas_ok=m["diametre_ok"],
+        y_coeur=(
+            m.get("y_coeur_haut_px", nan),
+            m.get("y_coeur_bas_px", nan),
+        ),
+        c_coeur=0.0,
+        coeur_ok=m["coeur_ok"],
+    )
+
+
+#------------------------------------------------------------------------------
 class FiberController:
     """Camera + stage + detection + closed-loop control. Contains nothing graphical."""
     CONTROL_DT = 0.3        # one correction every 0.3 s

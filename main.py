@@ -20,7 +20,11 @@ PROGRAMS = {
     "filtrage": SOURCES_DIRECTORY / "filtrage" / "main_filtrage.py",
     "reseau": SOURCES_DIRECTORY / "Reseau" / "predire_temps_reel.py",
     "stepper": SOURCES_DIRECTORY / "stepper" / "main_stepper.py",
+<<<<<<< HEAD
+    "interface": SOURCES_DIRECTORY / "interface" / "main_interface.py",
+=======
     "interface": SOURCES_DIRECTORY / "interface_test_emilien" / "main_interface.py",
+>>>>>>> 809752396c4ece37ede76899eb874c2b7be1fef5
 }
 
 # Active child processes
