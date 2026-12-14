@@ -61,7 +61,7 @@ SHARED_VARIABLES = {
         "size": DEFAULT_SHM_SIZE,
     },
 
-    "current_image": {
+    "camera_frame": {
         "initial_value": None,  # Image captée depuis la caméra.
         "size": 10 * DEFAULT_SHM_SIZE,
     },
@@ -79,10 +79,8 @@ SHARED_VARIABLES = {
 
     # Section : VARIABLES RELATIVES AU TRAITEMENT (TEMPORAIRES IMAGINÉES)
 
-    "active": {
-        "initial_value": False,  # FALSE empêche le programme d'écrire sur CIBLE_X et CIBLE_Y
-                                # (équivalent au mode manuel).
-                                # TRUE autorise le programme à écrire sur ces variables.
+    "traitement_profil_active": {
+        "initial_value": False,  # TRUE active le traitement d'image par profil.
         "size": DEFAULT_SHM_SIZE,
     },
 
@@ -106,7 +104,7 @@ SHARED_VARIABLES = {
         "size": DEFAULT_SHM_SIZE,
     },
 
-    "active": {
+    "platine_active": {
         "initial_value": False,  # TRUE si l'utilisateur autorise les déplacements.
         "size": DEFAULT_SHM_SIZE,
     },
@@ -167,6 +165,16 @@ SHARED_VARIABLES = {
     },
 
     # Section : VARIABLES RELATIVES AU RESEAU DE NEURONES
+    
+    "predict_active": {
+        "initial_value": False,
+        "size": 1024,
+    },
+
+    "predict_active": {
+        "initial_value": False,  # TRUE active le traitement neuronal.
+        "size": DEFAULT_SHM_SIZE,
+    },
 
     "prediction_fibre": {
         "initial_value": None,
