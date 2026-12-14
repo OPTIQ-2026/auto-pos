@@ -2,7 +2,6 @@ DEFAULT_SHM_SIZE = 1024 * 1024  # 1 Mo
 
 SHM_PREFIX = "auto-pos-shm"
 
-# Everything here is for illustrative purposes.
 
 SHARED_VARIABLES = {
 
@@ -78,9 +77,7 @@ SHARED_VARIABLES = {
     },
 
 
-    # ============================================================
-    # VARIABLES RELATIVES AU TRAITEMENT (TEMPORAIRES IMAGINÉES)
-    # ============================================================
+    # Section : VARIABLES RELATIVES AU TRAITEMENT (TEMPORAIRES IMAGINÉES)
 
     "active": {
         "initial_value": False,  # FALSE empêche le programme d'écrire sur CIBLE_X et CIBLE_Y
