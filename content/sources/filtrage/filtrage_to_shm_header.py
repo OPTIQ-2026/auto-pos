@@ -4,7 +4,7 @@ filtrage_to_shm_header.py
 Interface de communication entre le filtrage et les autres programmes.
 
 Variables lues    : frame_id, camera_frame (publiées par la caméra)
-Variables écrites : mesure_fibre
+Variables écrites : mesure_fibre, fibre_detectee (la fibre est-elle dans l'image ?)
 
 Toutes doivent être déclarées dans shm_config.SHARED_VARIABLES.
 """
