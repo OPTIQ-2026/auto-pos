@@ -16,9 +16,18 @@ SOURCES_DIRECTORY = CONTENT_DIRECTORY / "sources"
 SHM_DIRECTORY = SOURCES_DIRECTORY / "shm"
 
 PROGRAMS = {
-    "camera": SOURCES_DIRECTORY / "camera" / "main_camera.py",
+    "camera": SOURCES_DIRECTORY / "filtrage" / "camera_connection.py",
     "stepper": SOURCES_DIRECTORY / "stepper" / "main_stepper.py",
+    # Miriam's all-in-one interface: opens the camera and the stage itself, launch it alone.
     "interface": SOURCES_DIRECTORY / "interface" / "main_interface.py",
+    # Interface reading the SHM: launch it with camera filtrage stepper.
+    "interface_shm": SOURCES_DIRECTORY / "interface" / "interface_shm.py",
+    "filtrage": SOURCES_DIRECTORY / "filtrage" / "main_filtrage.py",
+}
+
+# Arguments passed to some programs on launch.
+PROGRAM_ARGUMENTS = {
+    "camera": ["--shm"],   # camera_connection.py publishes its images to shared memory
 }
 
 # Active child processes
@@ -33,7 +42,10 @@ shm_initialized = False
 if str(SOURCES_DIRECTORY) not in sys.path:
     sys.path.insert(0, str(SOURCES_DIRECTORY))
 
-from shm.shm_manager import _initialize, _unlink_all
+from shm.shm_manager import _initialize, _unlink_all, _write
+
+# Delay given to programs to stop by themselves (close their files) before forcing them.
+GRACEFUL_STOP_DELAY_S = 3
 
 
 # SECTION 2 : SHARED MEMORY INITIALIZATION
@@ -84,7 +96,7 @@ def launch_program(name):
 
     environment["PYTHONPATH"] = (str(SOURCES_DIRECTORY) + os.pathsep + existing_pythonpath)
 
-    process = subprocess.Popen([sys.executable, str(script)], cwd=SOURCES_DIRECTORY, env=environment)
+    process = subprocess.Popen([sys.executable, str(script), *PROGRAM_ARGUMENTS.get(name, [])], cwd=SOURCES_DIRECTORY, env=environment)
 
     processes.append((name, process))
 
@@ -128,7 +140,17 @@ def stop_all():
 
     print("\n[MAIN] Stopping all programs...")
 
-    # Request termination of every active process.
+    # Ask the programs to stop by themselves first, so they can close their files properly
+    # (a video killed while being written is unreadable).
+    try:
+        _write("arret_demande", True)
+    except Exception:
+        pass
+    deadline = time.time() + GRACEFUL_STOP_DELAY_S
+    while time.time() < deadline and any(process.poll() is None for _, process in processes):
+        time.sleep(0.1)
+
+    # Request termination of every process still running.
     for name, process in processes:
         if process.poll() is None:
             print(f"[MAIN] Stopping {name}...")
@@ -182,7 +204,7 @@ def cleanup_shm():
 def main():
     parser = argparse.ArgumentParser(description="Central manager for project programs.")
 
-    parser.add_argument("programs", nargs="+", help="Programs to launch: camera, stepper, interface")
+    parser.add_argument("programs", nargs="+", help="Programs to launch: camera, stepper, interface, filtrage")
 
     args = parser.parse_args()
 

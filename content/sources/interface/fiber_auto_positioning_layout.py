@@ -4,7 +4,7 @@ from pathlib import Path
 
 QUI = Path(__file__).resolve().parent                # cartella di questo script
 sys.path.append(str(QUI.parent / "filtrage"))        # cartella che CONTIENE filtrage.py
-sys.path.append(str(QUI.parent / "camera"))          # cartella che CONTIENE Camera.py
+sys.path.append(str(QUI.parent / "camera"))          # cartella che CONTIENE camera_connection.py
 sys.path.append(str(QUI.parent / "stepper"))           # cartella che CONTIENE stage.py
 
 from filtrage import (FENETRE_SUIVI_BAS, UM_PAR_PIXEL, VIDEO, LecteurVideo, Suivi,
@@ -13,7 +13,7 @@ from filtrage import (FENETRE_SUIVI_BAS, UM_PAR_PIXEL, VIDEO, LecteurVideo, Suiv
 """
 Fiber auto-positioning: camera + Zaber stage + closed-loop centering, with a NiceGUI interface.
 
-Detection comes from filtrage.py, the camera from Camera.py (CameraPeak, through filtrage.ouvrir_source).
+Detection comes from filtrage.py, the camera from camera_connection.py (CameraPeak, through filtrage.ouvrir_source).
 Run:  python main_interface.py   then open http://localhost:8080
 """
 
@@ -24,7 +24,7 @@ from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
-# Folders containing filtrage.py / Camera.py if they are NOT next to this file.
+# Folders containing filtrage.py / camera_connection.py if they are NOT next to this file.
 # Paths are relative to this file, e.g. "../filtrage".
 EXTRA_FOLDERS = [
     # "../filtrage",
