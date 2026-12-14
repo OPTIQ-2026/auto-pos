@@ -1,0 +1,26 @@
+{
+  "entrainement_n": 59,
+  "validation_n": 11,
+  "test_n": 61,
+  "epoch": 6,
+  "validation_reseau": {
+    "MAE_px": 8.035574341775456,
+    "RMSE_px": 10.393308392334134,
+    "P90_abs_px": 18.216203843132917
+  },
+  "test_reseau": {
+    "MAE_px": 9.11609914280302,
+    "RMSE_px": 11.93388293727154,
+    "P90_abs_px": 22.18177405454344
+  },
+  "test_mediane_V1": {
+    "MAE_px": 10.459016393442623,
+    "RMSE_px": 13.161045351874538,
+    "P90_abs_px": 22.0
+  },
+  "test_bord_plus_decalage_V1": {
+    "MAE_px": 5.60655737704918,
+    "RMSE_px": 8.136136755947224,
+    "P90_abs_px": 14.0
+  }
+}
