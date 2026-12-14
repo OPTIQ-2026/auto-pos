@@ -164,6 +164,26 @@ SHARED_VARIABLES = {
         "size": DEFAULT_SHM_SIZE,
     },
 
+    "current_position": {
+        "initial_value": None,  # Position actuelle de la platine (x, y).
+        "size": DEFAULT_SHM_SIZE,
+    },
+
+    "etat_asservissement": {
+        "initial_value": None,  # Etat de l'asservissement de la platine.
+        "size": DEFAULT_SHM_SIZE,
+    },
+
+    "etat_stepper": {
+        "initial_value": None,  # Etat du stepper de la platine.
+        "size": DEFAULT_SHM_SIZE,
+    },
+
+    "commande_stepper": {
+        "initial_value": None,  # Commande envoyée au stepper de la platine.
+        "size": DEFAULT_SHM_SIZE,
+    },
+
     # Section : VARIABLES RELATIVES AU RESEAU DE NEURONES
 
     "predict_active": {
