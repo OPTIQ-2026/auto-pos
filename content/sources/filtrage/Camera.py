@@ -9,11 +9,19 @@ python Camera.py --shm  : publie chaque image dans la SHM (lancé par main.py po
 
 IDS peak Cockpit doit être fermé : une seule application peut piloter la caméra.
 """
+import os
 import sys
 import time
 
 import numpy as np
 import cv2
+
+# Le pilotage de la caméra (connexion, réglages, start / pause) est dans camera/main_camera.py (Agathe).
+# sources/ est ajouté aussi car main_camera.py importe le paquet shm.
+SOURCES = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+for dossier in (os.path.join(SOURCES, "camera"), SOURCES):
+    if dossier not in sys.path:
+        sys.path.append(dossier)
 
 try:
     from ids_peak import ids_peak
@@ -21,169 +29,85 @@ try:
     from ids_peak import ids_peak_ipl_extension
 except ImportError:      # permet le mode vidéo (VIDEO dans filtrage.py) sur un PC sans IDS peak
     ids_peak = None
+    Camera = object
+else:
+    from main_camera import Camera
 
 
-class CameraPeak:
+class CameraPeak(Camera):
     """
-    Caméra IDS pilotée avec IDS peak. Images en niveaux de gris 8 bits (numpy uint8 2D).
+    Classe Camera de camera/main_camera.py, complétée pour le filtrage : images brutes (sans contraste)
+    en niveaux de gris 8 bits (numpy uint8 2D), avec horodatage et numéro d'image.
 
-    Attributes:
-        exposition_ms (float): Exposition réellement appliquée (ms).
-        gain (float): Gain réellement appliqué (1 = pas d'amplification), None si non réglable.
-        frame_rate (float): Images par seconde appliquées, None si non réglable.
-        black_level (float): Niveau du noir appliqué, None si non réglable.
-        width, height (int): Taille des images (px).
-        running (bool): True pendant l'acquisition.
+    Hérités de Camera : set_exposure, set_gain, set_frame_rate, set_black_level, et les valeurs
+    réellement appliquées exposure_ms, gain, frame_rate, black_level, ainsi que width, height, running.
     """
 
-    def __init__(self, index=0, reglages_usine=True, frame_rate=None, black_level=None):
+    def __init__(self, frame_rate=None, black_level=None):
         """
-        Ouvre la caméra et prépare l'acquisition (sans la démarrer).
+        Ouvre la première caméra trouvée, avec les réglages d'usine, sans démarrer l'acquisition.
 
         Args:
-            index (int): Numéro de la caméra si plusieurs sont branchées.
-            reglages_usine (bool): True pour repartir du UserSet "Default" : les réglages faits
-                dans IDS peak Cockpit sont oubliés, la caméra démarre toujours dans le même état.
             frame_rate (float, optional): Images par seconde ; None = valeur de la caméra.
                 La cadence limite l'exposition maximale (exposition < 1 / cadence).
             black_level (float, optional): Niveau du noir ; None = valeur de la caméra.
         """
         if ids_peak is None:
             raise ImportError("IDS peak n'est pas installé (pip install ids_peak ids_peak_ipl).")
-        ids_peak.Library.Initialize()
-        dm = ids_peak.DeviceManager.Instance()
-        dm.Update()
-        if dm.Devices().empty():
+        super().__init__(frame_rate=frame_rate, black_level=black_level)
+        # Pas de contraste sur les images mesurées : il fausserait le profil et la saturation.
+        # None : l'interface voit que ce réglage n'est pas disponible.
+        self.set_contrast = None
+
+        try:
+            self.connect()
+        except IndexError:                                # liste des caméras vide
             ids_peak.Library.Close()
-            raise RuntimeError("Aucune caméra trouvée (branchée ? IDS peak Cockpit fermé ?)")
-        self.dev = dm.Devices()[index].OpenDevice(ids_peak.DeviceAccessType_Control)
-        self.nm = self.dev.RemoteDevice().NodeMaps()[0]   # paramètres caméra
-        self.exposition_ms = None                         # valeurs réellement appliquées
-        self.gain = None
-        self.frame_rate = None
-        self.black_level = None
-        self.running = False
-
-        # Réglages d'usine : à faire avant tout le reste (ils écrasent le format, l'exposition...)
-        if reglages_usine:
-            def charger_defaut():
-                self.nm.FindNode("UserSetSelector").SetCurrentEntry("Default")
-                self.nm.FindNode("UserSetLoad").Execute()
-                self.nm.FindNode("UserSetLoad").WaitUntilDone()
-            self._essayer(charger_defaut, "UserSet Default")
-
-        # Niveaux de gris 8 bits si la caméra le propose
-        try:
-            self.nm.FindNode("PixelFormat").SetCurrentEntry("Mono8")
+            raise RuntimeError("Aucune caméra trouvée (branchée ? IDS peak Cockpit fermé ?)") from None
         except Exception:
-            pass                                          # conversion faite dans get_image_horodatee
+            ids_peak.Library.Close()
+            raise
 
-        # Couper les modes automatiques, sinon exposition/gain sont en lecture seule
-        for nom in ("ExposureAuto", "GainAuto"):
-            self._essayer(lambda: self.nm.FindNode(nom).SetCurrentEntry("Off"), nom)
+        # Niveaux de gris 8 bits si la caméra le propose (sinon conversion dans get_image_horodatee)
+        # et modes automatiques coupés (sinon exposition / gain sont en lecture seule).
+        for nom, valeur in (("PixelFormat", "Mono8"), ("ExposureAuto", "Off"), ("GainAuto", "Off")):
+            try:
+                self._nodes.FindNode(nom).SetCurrentEntry(valeur)
+            except Exception as e:
+                print(f"[info] réglage '{nom}' impossible : {str(e).splitlines()[0][:120]}")
 
-        self.width = self.nm.FindNode("Width").Value()
-        self.height = self.nm.FindNode("Height").Value()
-        if frame_rate is not None:
-            self.set_frame_rate(frame_rate)
-        if black_level is not None:
-            self.set_black_level(black_level)
-        self.exposition_ms = self.nm.FindNode("ExposureTime").Value() / 1e3
-
-        # Flux de données + buffers où arrivent les images (mis en file au start)
-        self.ds = self.dev.DataStreams()[0].OpenDataStream()
-        taille = self.nm.FindNode("PayloadSize").Value()
-        for _ in range(self.ds.NumBuffersAnnouncedMinRequired()):
-            self.ds.AllocAndAnnounceBuffer(taille)
-
-    # outils
-    @staticmethod
-    def _essayer(action, nom):
-        try:
-            action()
-            return True
-        except Exception as e:
-            print(f"[info] réglage '{nom}' impossible : {str(e).splitlines()[0][:120]}")
-            return False
-
-    @staticmethod
-    def _ecrivable(node):
-        return node.AccessStatus() == ids_peak.NodeAccessStatus_ReadWrite
-
-    def _regler(self, nom, valeur):
+    def _set(self, name, value):
         """
-        Règle un paramètre numérique, ramené entre son minimum et son maximum.
+        Comme Camera._set, mais un réglage impossible n'arrête pas le programme.
 
         Returns:
-            float: Valeur réellement appliquée (la valeur actuelle si le paramètre n'est pas modifiable).
+            float: Valeur appliquée ; valeur actuelle si value est None ou si le réglage est en
+                lecture seule ; None si le réglage n'existe pas (sauf l'exposition, indispensable).
         """
-        node = self.nm.FindNode(nom)
-        if self._ecrivable(node):
-            node.SetValue(min(max(valeur, node.Minimum()), node.Maximum()))
-        else:
-            print(f"[info] {nom} non modifiable, valeur actuelle conservée")
-        return node.Value()
-
-    # réglages
-    def set_exposure(self, ms):
-        """Exposition en ms. Retourne la valeur appliquée (limitée par la cadence d'images)."""
-        self.exposition_ms = self._regler("ExposureTime", ms * 1e3) / 1e3   # la caméra travaille en µs
-        return self.exposition_ms
-
-    def set_gain(self, g):
-        """Gain (1.0 = pas d'amplification). Retourne la valeur appliquée, None si non réglable."""
-        def faire():
-            for entree in ("AnalogAll", "All"):           # nom selon le modèle de caméra
-                try:
-                    self.nm.FindNode("GainSelector").SetCurrentEntry(entree)
-                    break
-                except Exception:
-                    pass
-            self.gain = self._regler("Gain", g)
-        self._essayer(faire, "Gain")
-        return self.gain
-
-    def set_frame_rate(self, fps):
-        """
-        Images par seconde. Retourne la valeur appliquée, None si non réglable.
-        La caméra peut réduire l'exposition pour tenir la cadence : exposition_ms est relue.
-        """
-        def faire():
-            self.frame_rate = self._regler("AcquisitionFrameRate", fps)
-            self.exposition_ms = self.nm.FindNode("ExposureTime").Value() / 1e3
-        self._essayer(faire, "AcquisitionFrameRate")
-        return self.frame_rate
-
-    def set_black_level(self, niveau):
-        """Niveau du noir (décalage ajouté à chaque pixel). Retourne la valeur appliquée, None si non réglable."""
-        def faire():
-            self.black_level = self._regler("BlackLevel", niveau)
-        self._essayer(faire, "BlackLevel")
-        return self.black_level
+        try:
+            node = self._nodes.FindNode(name)
+            if value is None:
+                return node.Value()
+            if node.AccessStatus() != ids_peak.NodeAccessStatus_ReadWrite:
+                print(f"[info] {name} non modifiable, valeur actuelle conservée")
+                return node.Value()
+            return super()._set(name, value)
+        except Exception as e:
+            if name == "ExposureTime":
+                raise
+            print(f"[info] réglage '{name}' impossible : {str(e).splitlines()[0][:120]}")
+            return None
 
     # acquisition
     def start(self):
-        """Démarre (ou redémarre après pause) l'acquisition."""
-        if self.running:
-            return
-        for buf in self.ds.AnnouncedBuffers():
-            self.ds.QueueBuffer(buf)
-        self.nm.FindNode("TLParamsLocked").SetValue(1)
-        self.ds.StartAcquisition()
-        self.nm.FindNode("AcquisitionStart").Execute()
-        self.nm.FindNode("AcquisitionStart").WaitUntilDone()
-        self.running = True
+        """Démarre (ou redémarre après pause) l'acquisition. Sans effet si elle tourne déjà."""
+        if not self.running:
+            super().start()
 
     def pause(self):
         """Arrête l'acquisition sans fermer la caméra (on reprend avec start)."""
-        if not self.running:
-            return
-        self.nm.FindNode("AcquisitionStop").Execute()
-        self.ds.KillWait()
-        self.ds.StopAcquisition(ids_peak.AcquisitionStopMode_Default)
-        self.ds.Flush(ids_peak.DataStreamFlushMode_DiscardAll)
-        self.nm.FindNode("TLParamsLocked").SetValue(0)
-        self.running = False
+        if self.running:
+            super().pause()
 
     def get_image(self, timeout_ms=2000):
         """Image suivante -> tableau numpy 2D (hauteur, largeur), uint8."""
@@ -199,7 +123,7 @@ class CameraPeak:
                 "frame_id_camera": numéro d'image de la caméra (un trou = image perdue), None si indisponible,
             }
         """
-        buf = self.ds.WaitForFinishedBuffer(timeout_ms)
+        buf = self._stream.WaitForFinishedBuffer(timeout_ms)
         infos = {"t_camera": None, "frame_id_camera": None}
         try:
             infos["t_camera"] = buf.Timestamp_ns() * 1e-9
@@ -212,24 +136,8 @@ class CameraPeak:
         img = ids_peak_ipl_extension.BufferToImage(buf)
         img = img.ConvertTo(ids_peak_ipl.PixelFormat(ids_peak_ipl.PixelFormatName_Mono8))
         arr = img.get_numpy_2D().copy()                   # copie avant de rendre le buffer
-        self.ds.QueueBuffer(buf)
+        self._stream.QueueBuffer(buf)
         return arr, infos
-
-    def take_photo(self, chemin=None):
-        """Image suivante, enregistrée dans chemin si donné."""
-        img = self.get_image()
-        if chemin:
-            cv2.imwrite(chemin, img)
-        return img
-
-    def close(self):
-        """Arrête l'acquisition, libère les buffers et ferme IDS peak."""
-        try:
-            self.pause()
-            for b in self.ds.AnnouncedBuffers():
-                self.ds.RevokeBuffer(b)
-        finally:
-            ids_peak.Library.Close()
 
 
 def contraste(img, facteur):
@@ -318,7 +226,7 @@ def diffuser_dans_shm():
                 nb_perdues += id_camera - dernier_id_camera - 1
             dernier_id_camera = id_camera
 
-            exposure_ms = None if est_video else source.exposition_ms
+            exposure_ms = None if est_video else source.exposure_ms
             t_capture = t_reception - (exposure_ms or 0) / 1000
 
             # L'image d'abord, le numéro ensuite : quand le filtrage voit un nouveau
