@@ -40,3 +40,15 @@
     • VITESSE : Vitesse de déplacement de la platine (mm/s).
     • X_MIN, X_MAX : Coordonnées maximales selon x pour le déplacement de la platine.
     • Y_MIN, Y_MAX : Coordonnées maximales selon y pour le déplacement de la platine.
+
+**Variables relatives au réseau de neurones :**
+
+    • predict_active : TRUE si la prédiction est activée, FALSE si elle est en pause. FALSE par défaut.
+    • camera_frame : Image brute et informations de capture, fournies par le programme de la caméra. Le réseau utilise la dernière image disponible.
+    • frame_id : Numéro de la dernière image publiée par la caméra. Le réseau le lit pour repérer les nouvelles images.
+    • prediction_fibre : Résultat publié par le réseau. Vaut None si le réseau est en pause ou n’a pas encore de résultat.
+    • fiber_center : Hauteur estimée du cœur de la fibre en pixels dans l’image brute. Vaut None si la prédiction a échoué.
+    • frame_id : Numéro de l’image utilisée pour cette prédiction.
+    • t_capture : Instant de capture de l’image, en secondes.
+    • t_prediction : Instant de fin du calcul, en secondes.
+    • error : Message d’erreur si la prédiction a échoué, sinon None.
