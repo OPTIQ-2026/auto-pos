@@ -60,6 +60,7 @@ def write_frame(image):
     set("frame_ids", ids)
     set("frame_times", times)
     set("latest_slot", slot)
+    set("is_image_ready", True)
  
  
 def read_latest_frame():
