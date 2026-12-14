@@ -44,7 +44,7 @@ with Connection.open_serial_port(PORT) as connexion:
     platine_y.home()
     print("Homing terminé")
     
-    # --- Balayage ---
+    #  Balayage (aka fonction teddy reiner)
 balayage = False      # mettre True pour lancer un balayage (repasse à False tout seul à la fin)
 scan_x_debut = 3.0    # début du balayage en X (mm)
 scan_x_fin = 18.0     # fin du balayage en X (mm)
