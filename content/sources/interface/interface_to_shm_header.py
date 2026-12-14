@@ -1,11 +1,15 @@
 
-"""
-Interface entre main_interface.py et la mémoire partagée.
-Les fonctions get() et set() permettent de lire et écrire
-les variables déclarées dans shm_config.py.
-"""
+from pathlib import Path
+import sys
 
-from shm.shm_manager import _read, _write, SHARED_VARIABLES
+# Ajouter content/sources au chemin de recherche Python
+SOURCES_DIRECTORY = Path(__file__).resolve().parents[1]
+
+if str(SOURCES_DIRECTORY) not in sys.path:
+    sys.path.insert(0, str(SOURCES_DIRECTORY))
+
+from shm.shm_manager import _read, _write
+from shm.shm_config import SHARED_VARIABLES
 
 
 def get(nom_variable):
