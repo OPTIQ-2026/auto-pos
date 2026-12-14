@@ -165,11 +165,6 @@ SHARED_VARIABLES = {
     },
 
     # Section : VARIABLES RELATIVES AU RESEAU DE NEURONES
-    
-    "predict_active": {
-        "initial_value": False,
-        "size": 1024,
-    },
 
     "predict_active": {
         "initial_value": False,  # TRUE active le traitement neuronal.
