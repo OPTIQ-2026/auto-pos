@@ -2,19 +2,25 @@
 import sys
 from pathlib import Path
 
-QUI = Path(__file__).resolve().parent                # cartella di questo script
-sys.path.append(str(QUI.parent / "filtrage"))        # cartella che CONTIENE filtrage.py
-sys.path.append(str(QUI.parent / "camera"))          # cartella che CONTIENE camera_connection.py
-sys.path.append(str(QUI.parent / "stepper"))           # cartella che CONTIENE stage.py
+QUI = Path(__file__).resolve().parent                # Le dossier contenant ce fichier (interface)
+sys.path.append(str(QUI.parent / "filtrage"))        # Le dossier contenant filtrage.py (qui contient la détection de la fibre)
+sys.path.append(str(QUI.parent / "camera"))          # Le dossier contenant camera_connection.py (qui contient la caméra Peak)
+sys.path.append(str(QUI.parent / "stepper"))         # Le dossier contenant stage.py
 
 from filtrage import (FENETRE_SUIVI_BAS, UM_PAR_PIXEL, VIDEO, LecteurVideo, Suivi,
                       dessiner_vue, mesurer_image, ouvrir_source)
 
 """
-Fiber auto-positioning: camera + Zaber stage + closed-loop centering, with a NiceGUI interface.
+Ce programme fournit une interface graphique pour le positionnement automatique d'une fibre optique à l'aide 
+d'une caméra IDS et d'une platine Zaber, avec un centrage en boucle fermée. L'interface est construite avec NiceGUI.
 
-Detection comes from filtrage.py, the camera from camera_connection.py (CameraPeak, through filtrage.ouvrir_source).
-Run:  python main_interface.py   then open http://localhost:8080
+La détection vient de filtrage.py, la caméra de camera_connection.py (CameraPeak, via filtrage.ouvrir_source).
+Pour exécuter le programme, utilisez la commande suivante :
+
+    python main_interface.py
+
+Ensuite, ouvrez votre navigateur et accédez à l'adresse suivante :
+    http://localhost:8080
 """
 
 
@@ -24,12 +30,13 @@ from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
-# Folders containing filtrage.py / camera_connection.py if they are NOT next to this file.
-# Paths are relative to this file, e.g. "../filtrage".
+# Les dossiers contenant filtrage.py / camera_connection.py
+# Les chemins sont relatifs à ce fichier, e.g. "../filtrage".
 EXTRA_FOLDERS = [
     # "../filtrage",
     # "../camera",
 ]
+
 HERE = Path(__file__).resolve().parent
 for _folder in EXTRA_FOLDERS:
     sys.path.append(str((HERE / _folder).resolve()))
@@ -43,40 +50,43 @@ from filtrage import (FENETRE_SUIVI_BAS, UM_PAR_PIXEL, VIDEO, LecteurVideo, Suiv
                       dessiner_vue, mesurer_image, ouvrir_source)
 
 
-# ===============================================================
-# NON-GRAPHICAL PART
-# ===============================================================
+
 class Stage:
-    """One Zaber stage (binary protocol). Positions and displacements are in micrometres."""
+    """ One Zaber stage (binary protocol). Les positions et déplacements sont en micromètres.
+        Cette partie est le code minimal pour piloter la platine Zaber, sans interface graphique.
+    """
 
     def __init__(self, port="COM6", axis=0, speed_mm_s=1.5,
                  min_um=1000, max_um=24000, max_step_um=100):
-        # imported here so the program also runs without zaber_motion in simulation mode
+        
         from zaber_motion import Units
         from zaber_motion.binary import BinarySettings, Connection
 
         self.min_um, self.max_um, self.max_step_um = min_um, max_um, max_step_um
         self._um = Units.LENGTH_MICROMETRES
         self._conn = Connection.open_serial_port(port)
+
+
         devices = self._conn.detect_devices()
         if len(devices) <= axis:
             self._conn.close()
             raise RuntimeError(f"{len(devices)} stage(s) found, but axis={axis} was requested")
+        
         self._dev = devices[axis]
         self._dev.settings.set(BinarySettings.TARGET_SPEED, speed_mm_s,
                                Units.VELOCITY_MILLIMETRES_PER_SECOND)
 
     def home(self):
-        self._dev.home()                      # goes to the end of travel: keep the way clear
+        self._dev.home()                      # elle va à la fin du parcours afin de garder le chemin libre
 
     def move_abs(self, um):
         if not (self.min_um <= um <= self.max_um):
-            raise ValueError(f"Out of limits ({self.min_um}..{self.max_um} µm)")
+            raise ValueError(f"Hors limites ({self.min_um}..{self.max_um} µm)")
         self._dev.move_absolute(um, self._um)
 
     def move_rel(self, um):
         if abs(um) > self.max_step_um:
-            raise ValueError(f"Step too large (max {self.max_step_um} µm)")
+            raise ValueError(f"Pas trop grand (max {self.max_step_um} µm)")
         self.move_abs(self.position() + um)
 
     def position(self):
@@ -87,8 +97,10 @@ class Stage:
 
 
 class FakeStage:
-    """Simulated stage, same interface as Stage."""
-    reference_um = 12500.0                    # position where the simulated fiber is centered
+    """
+    Une class d'un stage simulé, même interface que Stage.
+    """
+    reference_um = 12500.0                    # la position à laquelle la fibre simulée est centrée dans l'image
 
     def __init__(self, min_um=0.0, max_um=25000.0):
         self.min_um, self.max_um = min_um, max_um
@@ -99,7 +111,7 @@ class FakeStage:
 
     def move_abs(self, um):
         if not (self.min_um <= um <= self.max_um):
-            raise ValueError(f"Out of limits ({self.min_um}..{self.max_um} µm)")
+            raise ValueError(f"Hors limites ({self.min_um}..{self.max_um} µm)")
         self._pos = um
 
     def move_rel(self, um):
@@ -409,8 +421,9 @@ class FiberController:
 
 
 # ===============================================================
-# GRAPHICAL PART: everything about the interface is in this class
+# La partie graphique : tout ce qui concerne l'interface est dans cette classe
 # ===============================================================
+
 class FiberGUI:
     # key (camera.set_<key>), title, unit, min, max, step, initial value
     CAMERA_SETTINGS = [
@@ -462,11 +475,12 @@ class FiberGUI:
         # The existing controller and all its callbacks remain unchanged.
         with ui.element("div").classes("fiber-layout"):
 
-            # ======================================================
-            # LEFT PANEL: acquisition and camera settings
-            # ======================================================
+            # ----------------------------------------------------------------
+            # Panel sur la gauche: acquisition et paramètre de la caméra
+            #  ----------------------------------------------------------------
             with ui.column().classes("w-full min-w-0 gap-4"):
 
+                # Cette partie est visible même si la caméra n'est pas disponible (mode Image)
                 with ui.card().classes("w-full"):
                     ui.label("Acquisition").classes("text-lg font-semibold")
 
@@ -482,6 +496,9 @@ class FiberGUI:
                         on_upload=self.on_upload,
                     ).props("accept=image/*").classes("w-full")
 
+                # Les différents réglages de la caméra sont visibles seulement si la caméra est disponible (mode Live)
+                # Le gain, l'exposition, le contraste, la fréquence d'acquisition et le niveau noir sont réglables.
+                
                 with ui.card().classes("w-full"):
                     ui.label("Camera settings").classes("text-lg font-semibold")
 
@@ -505,9 +522,10 @@ class FiberGUI:
                         f"Image scale: {UM_PAR_PIXEL:.4f} µm/px"
                     ).classes("text-sm text-grey-7")
 
-            # ======================================================
-            # CENTER PANEL: live image, measurements and graph
-            # ======================================================
+            # ----------------------------------------------------------------
+            # Panel du centre: image en direct, mesures et graphique
+            # ----------------------------------------------------------------
+
             with ui.column().classes("w-full min-w-0 gap-4"):
 
                 with ui.card().classes("w-full"):
@@ -530,21 +548,26 @@ class FiberGUI:
                     self.lbl_stats = ui.label()
 
                     with ui.grid(columns=2).classes("w-full gap-2"):
+
                         with ui.card().classes("bg-grey-2"):
-                            ui.label("Fiber diameter").classes("text-xs text-grey-7")
+
+                            ui.label("Diamètre de la fibre").classes("text-xs text-grey-7")
                             self.lbl_diameter = ui.label("—").classes("font-semibold")
+
                         with ui.card().classes("bg-grey-2"):
-                            ui.label("Core distance").classes("text-xs text-grey-7")
+                            ui.label("Distance du cœur").classes("text-xs text-grey-7")
                             self.lbl_core = ui.label("—").classes("font-semibold")
+
                         with ui.card().classes("bg-grey-2"):
-                            ui.label("Core offset").classes("text-xs text-grey-7")
+                            ui.label("Décalage du cœur").classes("text-xs text-grey-7")
                             self.lbl_offset = ui.label("—").classes("font-semibold")
+
                         with ui.card().classes("bg-grey-2"):
-                            ui.label("Tilt").classes("text-xs text-grey-7")
+                            ui.label("Inclinaison").classes("text-xs text-grey-7")
                             self.lbl_tilt = ui.label("—").classes("font-semibold")
 
                 with ui.card().classes("w-full"):
-                    ui.label("Positioning history").classes("text-lg font-semibold")
+                    ui.label("Historique des positions").classes("text-lg font-semibold")
                     self.plot = ui.echart({
                         "legend": {"data": ["Error (µm)", "Stage (µm)"]},
                         "xAxis": {"type": "category", "show": False, "data": []},
@@ -579,13 +602,19 @@ class FiberGUI:
                         "animation": False,
                     }).classes("w-full h-64")
 
-            # ======================================================
-            # RIGHT PANEL: existing one-axis stage and auto controls
-            # ======================================================
+            # ----------------------------------------------------------------------------------
+            # Panel de droite : section de contrôle du stage et de l'asservissement automatique
+            # ----------------------------------------------------------------------------------
+
+            #Afin d'assurer un controle efficace du stage et de l'asservissement automatique, 
+            #cette section fournit des commandes pour ajuster la position du stage, définir les paramètres de l'asservissement
+            #et visualiser l'état actuel du système. Le pas de déplacement est effectué en live pour l'utilisation manuelle,
+            #en arrêtant l'asservissement automatique selon le besoin.
+
             with ui.column().classes("w-full min-w-0 gap-4"):
 
                 with ui.card().classes("w-full"):
-                    ui.label("Stage control").classes("text-lg font-semibold")
+                    ui.label("Contrôle du stage").classes("text-lg font-semibold")
 
                     self.step = ui.select(
                         [1, 5, 10, 50, 100],
@@ -594,9 +623,11 @@ class FiberGUI:
                     ).classes("w-full")
 
                     with ui.row().classes("w-full justify-center"):
+
                         self.btn_minus = ui.button(
                             "−", on_click=lambda: self.on_jog(-1)
                         ).props("outline").classes("w-16")
+
                         self.btn_plus = ui.button(
                             "+", on_click=lambda: self.on_jog(+1)
                         ).props("outline").classes("w-16")
@@ -618,16 +649,16 @@ class FiberGUI:
                     self.lbl_stage = ui.label("Stage: —").classes("text-sm")
 
                 with ui.card().classes("w-full"):
-                    ui.label("Automatic control").classes("text-lg font-semibold")
+                    ui.label("Asservissement automatique").classes("text-lg font-semibold")
 
                     self.target_toggle = ui.toggle(
-                        ["Fiber center", "Core center"],
-                        value="Fiber center",
+                        ["Centre de la fibre", "Centre du cœur"],
+                        value="Centre de la fibre",
                         on_change=self.on_target,
                     ).classes("w-full")
 
                     self.invert = ui.checkbox(
-                        "Invert correction sign",
+                        "Inverser le sens de la correction",
                         on_change=self.on_invert,
                     )
 
@@ -766,16 +797,16 @@ class FiberGUI:
 
 
 # ===============================================================
-# CONFIGURATION AND START
+# Configuration et démarrage
 # ===============================================================
 if __name__ in {"__main__", "__mp_main__"}:
     # Live source:
-    #   "filtrage": use the VIDEO setting of filtrage.py (None = IDS camera)
-    #   "camera":   IDS camera
+    #   "filtrage": Il utilise les paramètres de vidéo de filtrage.py (None = caméra IDS)
+    #   "camera":   Caméra IDS
     #   "video":    TEST_VIDEO
-    #   "none":     no live source, Image mode only
+    #   "none":     Pas de source en direct, mode image uniquement
     SOURCE = "filtrage"
-    TEST_VIDEO = "test-video-1.avi"   # used only with SOURCE = "video"
+    TEST_VIDEO = "test-video-1.avi"   # utilisé uniquement avec SOURCE = "video"
     USE_STAGE = False                 # True: real Zaber stage, False: simulated stage
     STAGE_PORT = "COM6"               # on Linux: "/dev/ttyUSB0"
     STAGE_AXIS = 0                    # 0 or 1: the stage that moves the fiber vertically in the image
