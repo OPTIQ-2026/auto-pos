@@ -6,173 +6,173 @@ SHM_PREFIX = "auto-pos-shm"
 
 SHARED_VARIABLES = {
 
-    #Camera
+    # Section : VARIABLES RELATIVES À LA CAMÉRA
+
     "camera_connecter": {
-        "initial_value": False,
+        "initial_value": False,  # TRUE si la caméra est bien connectée.
         "size": DEFAULT_SHM_SIZE,
     },
 
     "camera_running": {
-        "initial_value": False,
+        "initial_value": False,  # TRUE si l'acquisition est en cours.
         "size": DEFAULT_SHM_SIZE,
     },
+
     "camera_error": {
-        "initial_value": "",
+        "initial_value": "",  # Texte rapportant la dernière erreur en lien avec la caméra.
         "size": DEFAULT_SHM_SIZE,
     },
 
-    #format de l'image
-    "image_width": {
-        "initial_value": 1920,
-        "size": DEFAULT_SHM_SIZE,
-    },
-    "image_height": {
-        "initial_value": 1200,
-        "size": DEFAULT_SHM_SIZE,
-    },
-    "um_per_pixel": {
-        "initial_value": 0.586,
-        "size": DEFAULT_SHM_SIZE,
-    },
-
-    #reglages de la caméra
     "exposure_ms": {
-        "initial_value": 5.0,
+        "initial_value": 0.0,  # Temps d'exposition de la caméra (ms).
         "size": DEFAULT_SHM_SIZE,
     },
+
     "gain": {
-        "initial_value": 1.0,
+        "initial_value": 0.0,  # Gain de la caméra.
         "size": DEFAULT_SHM_SIZE,
     },
-    "frame_rate": {
-        "initial_value": 10.0,
-        "size": DEFAULT_SHM_SIZE,
-    },
+
     "black_level": {
-        "initial_value": 0.0,
+        "initial_value": 0.0,  # Niveau de noir.
         "size": DEFAULT_SHM_SIZE,
     },
+
     "contrast": {
-        "initial_value": 1.0,
+        "initial_value": 0.0,  # Contraste exigé de la caméra.
         "size": DEFAULT_SHM_SIZE,
     },
 
+    "um_per_pixel": {
+        "initial_value": 0.0,  # Dimension en µm d'un pixel (supposé carré).
+        "size": DEFAULT_SHM_SIZE,
+    },
 
+    "frame_rate": {
+        "initial_value": 0.0,  # Nombre d'acquisitions par seconde.
+        "size": DEFAULT_SHM_SIZE,
+    },
 
+    # Section : VARIABLES RELATIVES À L'IMAGE ACQUISE
 
+    "is_image_ready": {
+        "initial_value": False,  # TRUE si une image est capturée.
+                                # FALSE quand elle est en traitement.
+                                # Reprend TRUE lorsqu'une nouvelle image est chargée.
+        "size": DEFAULT_SHM_SIZE,
+    },
 
-
-
-    
-
-    "snapshot_image": {
-        "initial_value": None,
+    "current_image": {
+        "initial_value": None,  # Image captée depuis la caméra.
         "size": 10 * DEFAULT_SHM_SIZE,
     },
 
-    "stepper_state": {
-        "initial_value": False,
+    "image_width": {
+        "initial_value": 0,  # Largeur de l'image.
         "size": DEFAULT_SHM_SIZE,
     },
 
-    "velocity_x": {
-        "initial_value": 0,
+    "image_height": {
+        "initial_value": 0,  # Hauteur de l'image.
         "size": DEFAULT_SHM_SIZE,
     },
 
-    "velocity_y": {
-        "initial_value": 0,
+
+    # ============================================================
+    # VARIABLES RELATIVES AU TRAITEMENT (TEMPORAIRES IMAGINÉES)
+    # ============================================================
+
+    "active": {
+        "initial_value": False,  # FALSE empêche le programme d'écrire sur CIBLE_X et CIBLE_Y
+                                # (équivalent au mode manuel).
+                                # TRUE autorise le programme à écrire sur ces variables.
         "size": DEFAULT_SHM_SIZE,
     },
 
-    "current_position": {
-        "initial_value": 0,
+    "fiber_center": {
+        "initial_value": None,  # Centre calculé de la fibre.
         "size": DEFAULT_SHM_SIZE,
     },
 
-    "target_position": {
-        "initial_value": 0,
+    "fiber_fit": {
+        "initial_value": None,  # Contour détecté de la fibre sous forme de calcul
+                                # qu'on pourra superposer si désiré dans l'interface.
+        "size": 10 * DEFAULT_SHM_SIZE,
+    },
+
+
+    # Section : VARIABLES RELATIVES À LA PLATINE
+
+    "connecte": {
+        "initial_value": False,  # TRUE si les platines sont connectées au PC
+                                # (écrit par main_stepper).
         "size": DEFAULT_SHM_SIZE,
     },
 
-    # Caméra -> filtrage
-
-    # Numéro de la dernière image publiée (-1 : aucune image encore).
-    # Petite variable que le filtrage surveille pour ne relire l'image que si elle a changé.
-    "frame_id": {
-        "initial_value": -1,
-        "size": 1024,
+    "active": {
+        "initial_value": False,  # TRUE si l'utilisateur autorise les déplacements.
+        "size": DEFAULT_SHM_SIZE,
     },
 
-    # Dernière image : dict (voir filtrage/camera_connection.py)
-    #   frame_id, frame_id_camera, t_camera, t_reception, t_capture,
-    #   exposure_ms, gain, saturee, nb_perdues_camera, image (numpy uint8 2D).
-    # Les temps t_reception / t_capture sont en time.time() : horloge commune à tous les processus.
-    # Mono8 1920x1200 ≈ 2,3 Mo une fois sérialisée.
-    "camera_frame": {
+    "CIBLE_X": {
+        "initial_value": 0.0,  # Coordonnée cible en X.
+        "size": DEFAULT_SHM_SIZE,
+    },
+
+    "CIBLE_Y": {
+        "initial_value": 0.0,  # Coordonnée cible en Y.
+        "size": DEFAULT_SHM_SIZE,
+    },
+
+    "POS_x": {
+        "initial_value": 0.0,  # Position actuelle en X (mm).
+        "size": DEFAULT_SHM_SIZE,
+    },
+
+    "POS_y": {
+        "initial_value": 0.0,  # Position actuelle en Y (mm).
+        "size": DEFAULT_SHM_SIZE,
+    },
+
+    "offset_x": {
+        "initial_value": 0.0,  # Décalage ajouté à la cible en X.
+        "size": DEFAULT_SHM_SIZE,
+    },
+
+    "offset_y": {
+        "initial_value": 0.0,  # Décalage ajouté à la cible en Y.
+        "size": DEFAULT_SHM_SIZE,
+    },
+
+    "VITESSE": {
+        "initial_value": 0.0,  # Vitesse de déplacement de la platine (mm/s).
+        "size": DEFAULT_SHM_SIZE,
+    },
+
+    "X_MIN": {
+        "initial_value": 0.0,  # Coordonnée minimale selon X pour le déplacement de la platine.
+        "size": DEFAULT_SHM_SIZE,
+    },
+
+    "X_MAX": {
+        "initial_value": 0.0,  # Coordonnée maximale selon X pour le déplacement de la platine.
+        "size": DEFAULT_SHM_SIZE,
+    },
+
+    "Y_MIN": {
+        "initial_value": 0.0,  # Coordonnée minimale selon Y pour le déplacement de la platine.
+        "size": DEFAULT_SHM_SIZE,
+    },
+
+    "Y_MAX": {
+        "initial_value": 0.0,  # Coordonnée maximale selon Y pour le déplacement de la platine.
+        "size": DEFAULT_SHM_SIZE,
+    },
+
+    # Section : VARIABLES RELATIVES AU RESEAU DE NEURONES
+
+    "prediction_fibre": {
         "initial_value": None,
-        "size": 4 * DEFAULT_SHM_SIZE,
-    },
-
-    # Filtrage -> interface / stepper
-
-    # Dernière mesure : dict (voir main_filtrage.py)
-    #   résultats : diametre_um, coeur_um, decentrage_um, pente, haut_ok, diametre_ok, coeur_ok
-    #   temps     : frame_id, t_capture, t_mesure, latence_ms, duree_traitement_ms,
-    #               nb_images_sautees, nb_images_sautees_total
-    "mesure_fibre": {
-        "initial_value": None,
-        "size": DEFAULT_SHM_SIZE,
-    },
-
-    # La fibre est-elle dans l'image ? Pour le balayage de la platine.
-    "fibre_detectee": {
-        "initial_value": {"detectee": False, "frame_id": -1, "t_capture": None},
-        "size": 1024,
-    },
-
-    # Stepper -> filtrage / interface
-
-    # État des platines Zaber (temps en time.time()).
-    # Une mesure n'est utilisable pour corriger la position que si
-    #   mesure["t_capture"] > t_fin_mouvement + temps de stabilisation.
-    "etat_stepper": {
-        "initial_value": {
-            "en_mouvement": False,
-            "t_debut_mouvement": None,
-            "t_fin_mouvement": None,
-            "duree_commande_ms": None,
-        },
         "size": 4096,
-    },
-
-    # Interface -> stepper : dernière commande (voir Controle dans main_stepper.py).
-    #   {"id": n, "action": "start" | "stop" | "jog" | "cible", ...}, exécutée une fois par id.
-    "commande_stepper": {
-        "initial_value": {"id": 0, "action": None},
-        "size": 4096,
-    },
-
-    # Interface -> caméra : réglages demandés {"id": n, "exposure": ms, "gain": g, "frame_rate": fps,
-    # "black_level": niveau} (seules les clés présentes sont appliquées). Les valeurs réellement
-    # appliquées sont recopiées dans camera_frame.
-    "reglages_camera": {
-        "initial_value": {"id": 0},
-        "size": 4096,
-    },
-
-    # Stepper -> interface : état de l'asservissement
-    #   actif, etalonne, axe, px_par_um, cible_px, position_px, erreur_um, message, t.
-    "etat_asservissement": {
-        "initial_value": None,
-        "size": 4096,
-    },
-
-    # main.py -> tous : arrêt demandé. Les programmes qui le surveillent s'arrêtent d'eux-mêmes
-    # et ferment proprement leurs fichiers (vidéo, CSV) avant que main.py ne force l'arrêt.
-    "arret_demande": {
-        "initial_value": False,
-        "size": 1024,
-    },
-
+    }
 }

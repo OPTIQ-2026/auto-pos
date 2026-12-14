@@ -58,7 +58,6 @@ TOLERANCE_UM = 15
 SEUIL_HAUT = 3.0   # contraste minimal
 SEUIL_BAS = 1.5
 ECHECS_AVANT_RECHERCHE = 3   # images ratées avant de rechercher partout
-ECHECS_AVANT_PERTE = 3   # images ratées avant de dire que la fibre est perdue
 
 # lignes du cœur
 COEUR_ZONE_UM = (2, 20)   # distance au centre de la fibre
@@ -375,16 +374,12 @@ class Suivi:
         y_coeur (tuple): Lignes du cœur sur l'image d'avant (px), (None, None) si perdues.
         pentes (list): Dernières pentes mesurées.
         echecs_haut (int): Nombre d'images de suite où le bord haut n'a pas été trouvé.
-        fibre_detectee (bool): Dernier résultat de detecter_fibre.
-        echecs_fibre (int): Nombre d'images de suite où la fibre n'a pas été vue.
     """
     y_haut: float = None
     y_bas: float = None
     y_coeur: tuple = (None, None)
     pentes: list = field(default_factory=list)
     echecs_haut: int = 0
-    fibre_detectee: bool = False
-    echecs_fibre: int = 0
 
 
 def estimer_pente(B, xc, suivi):
@@ -517,28 +512,6 @@ def mesurer_image(img, suivi, t):
     suivi.y_bas = y_bas if mesure.bas_ok else None
     suivi.y_coeur = (y_c1, y_c2) if mesure.coeur_ok else (None, None)
     return mesure, I
-
-
-def detecter_fibre(mesure, suivi):
-    """
-    Dit si la fibre est dans l'image : les deux bords sont visibles, à DIAMETRE_ATTENDU_UM +/- TOLERANCE_UM.
-    Une fois trouvée, elle n'est déclarée perdue qu'après ECHECS_AVANT_PERTE images ratées de suite.
-
-    Args:
-        mesure (Mesure): Mesure de l'image.
-        suivi (Suivi): État du suivi, mis à jour. Un suivi neuf repart de "pas de fibre".
-
-    Returns:
-        bool: True si la fibre est détectée.
-    """
-    if mesure.bas_ok:
-        suivi.fibre_detectee = True
-        suivi.echecs_fibre = 0
-    else:
-        suivi.echecs_fibre += 1
-        if suivi.echecs_fibre >= ECHECS_AVANT_PERTE:
-            suivi.fibre_detectee = False
-    return suivi.fibre_detectee
 
 
 # AFFICHAGE

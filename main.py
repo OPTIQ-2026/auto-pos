@@ -16,18 +16,10 @@ SOURCES_DIRECTORY = CONTENT_DIRECTORY / "sources"
 SHM_DIRECTORY = SOURCES_DIRECTORY / "shm"
 
 PROGRAMS = {
-    "camera": SOURCES_DIRECTORY / "filtrage" / "camera_connection.py",
-    "stepper": SOURCES_DIRECTORY / "stepper" / "main_stepper.py",
-    # Miriam's all-in-one interface: opens the camera and the stage itself, launch it alone.
-    "interface": SOURCES_DIRECTORY / "interface" / "main_interface.py",
-    # Interface reading the SHM: launch it with camera filtrage stepper.
-    "interface_shm": SOURCES_DIRECTORY / "interface" / "interface_shm.py",
+    "camera": SOURCES_DIRECTORY / "camera" / "main_camera.py",
     "filtrage": SOURCES_DIRECTORY / "filtrage" / "main_filtrage.py",
-}
-
-# Arguments passed to some programs on launch.
-PROGRAM_ARGUMENTS = {
-    "camera": ["--shm"],   # camera_connection.py publishes its images to shared memory
+    "stepper": SOURCES_DIRECTORY / "stepper" / "main_stepper.py",
+    "interface": SOURCES_DIRECTORY / "interface" / "fiber_auto_positioning_layout.py",
 }
 
 # Active child processes
@@ -42,10 +34,7 @@ shm_initialized = False
 if str(SOURCES_DIRECTORY) not in sys.path:
     sys.path.insert(0, str(SOURCES_DIRECTORY))
 
-from shm.shm_manager import _initialize, _unlink_all, _write
-
-# Delay given to programs to stop by themselves (close their files) before forcing them.
-GRACEFUL_STOP_DELAY_S = 3
+from shm.shm_manager import _initialize, _unlink_all
 
 
 # SECTION 2 : SHARED MEMORY INITIALIZATION
@@ -96,11 +85,14 @@ def launch_program(name):
 
     environment["PYTHONPATH"] = (str(SOURCES_DIRECTORY) + os.pathsep + existing_pythonpath)
 
-    process = subprocess.Popen([sys.executable, str(script), *PROGRAM_ARGUMENTS.get(name, [])], cwd=SOURCES_DIRECTORY, env=environment)
+    process = subprocess.Popen([sys.executable, str(script)], cwd=SOURCES_DIRECTORY, env=environment)
 
     processes.append((name, process))
 
-    print(f"[MAIN] {name} launched (PID: {process.pid})")
+    print(
+        f"[MAIN] {name} launched "
+        f"(PID: {process.pid})"
+    )
 
 
 # SECTION 4 : PROCESS MONITORING
@@ -116,11 +108,17 @@ def monitor():
     print("[MAIN] Press CTRL+C to stop all programs.\n")
 
     while True:
+
         for name, process in processes:
+
             return_code = process.poll()
 
             if return_code is not None:
-                print(f"[MAIN] {name} terminated (exit code: {return_code}).")
+
+                print(
+                    f"[MAIN] {name} terminated "
+                    f"(exit code: {return_code})."
+                )
 
                 return
 
@@ -140,25 +138,18 @@ def stop_all():
 
     print("\n[MAIN] Stopping all programs...")
 
-    # Ask the programs to stop by themselves first, so they can close their files properly
-    # (a video killed while being written is unreadable).
-    try:
-        _write("arret_demande", True)
-    except Exception:
-        pass
-    deadline = time.time() + GRACEFUL_STOP_DELAY_S
-    while time.time() < deadline and any(process.poll() is None for _, process in processes):
-        time.sleep(0.1)
-
-    # Request termination of every process still running.
+    # Request termination of every active process.
     for name, process in processes:
+
         if process.poll() is None:
+
             print(f"[MAIN] Stopping {name}...")
 
             process.terminate()
 
     # Wait for termination, with a timeout.
     for name, process in processes:
+
         try:
             process.wait(timeout=5)
 
@@ -194,6 +185,7 @@ def cleanup_shm():
         print("[MAIN] Shared memory cleaned successfully.")
 
     except Exception as error:
+
         print(f"[MAIN] SHM cleanup error: {error}")
 
         raise
@@ -202,6 +194,7 @@ def cleanup_shm():
 # SECTION 7 : MAIN EXECUTION
 
 def main():
+
     parser = argparse.ArgumentParser(description="Central manager for project programs.")
 
     parser.add_argument("programs", nargs="+", help="Programs to launch: camera, stepper, interface, filtrage")
@@ -209,6 +202,7 @@ def main():
     args = parser.parse_args()
 
     try:
+
         # Initialize shared memory
         initialize_shm()
 
@@ -220,12 +214,15 @@ def main():
         monitor()
 
     except KeyboardInterrupt:
+
         print("\n[MAIN] User interruption detected.")
 
     except Exception as error:
+
         print(f"\n[MAIN] ERROR: {error}")
 
     finally:
+
         # Stop all child processes first
         stop_all()
 
