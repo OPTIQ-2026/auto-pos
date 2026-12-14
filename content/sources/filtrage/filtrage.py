@@ -157,7 +157,7 @@ def ouvrir_source(video=VIDEO):
         chemin = video if os.path.isabs(video) else os.path.join(DOSSIER, video)
         return LecteurVideo(chemin)
 
-    from Camera import CameraPeak   # import ici pour ne pas avoir besoin d'IDS peak avec une vidéo
+    from camera_connection import CameraPeak   # import ici pour ne pas avoir besoin d'IDS peak avec une vidéo
     camera = CameraPeak()
     camera.set_exposure(EXPOSITION_MS)
     camera.set_gain(GAIN)

@@ -59,7 +59,7 @@ SHARED_VARIABLES = {
         "size": 1024,
     },
 
-    # Dernière image : dict (voir main_camera.py)
+    # Dernière image : dict (voir filtrage/camera_connection.py)
     #   frame_id, frame_id_camera, t_camera, t_reception, t_capture,
     #   exposure_ms, gain, saturee, nb_perdues_camera, image (numpy uint8 2D).
     # Les temps t_reception / t_capture sont en time.time() : horloge commune à tous les processus.

@@ -5,7 +5,7 @@ Run with the whole chain:
     python main.py camera filtrage stepper interface        then open http://localhost:8080
 
 The interface does not open the camera or the Zaber stage itself (only one program can use them):
-    - the image comes from Camera.py (camera_frame), the detection from main_filtrage.py (mesure_fibre),
+    - the image comes from camera_connection.py (camera_frame), the detection from main_filtrage.py (mesure_fibre),
     - the stage position and the closed loop come from main_stepper.py (current_position, etat_asservissement),
     - the buttons send orders: commande_stepper (Start/Stop, jog, Go, Home, fiber/core center)
       and reglages_camera (exposure, gain, frame rate, black level).
@@ -23,7 +23,7 @@ from pathlib import Path
 
 QUI = Path(__file__).resolve().parent
 sys.path.append(str(QUI.parent))                     # package shm
-sys.path.append(str(QUI.parent / "filtrage"))        # filtrage.py and Camera.py
+sys.path.append(str(QUI.parent / "filtrage"))        # filtrage.py and camera_connection.py
 
 import cv2
 import numpy as np
@@ -54,7 +54,7 @@ def is_number(x):
 
 
 def contrast(img, factor):
-    """Contrast around the mean grey (display only, like Camera.contraste)."""
+    """Contrast around the mean grey (display only, like camera_connection.contraste)."""
     if factor == 1:
         return img
     levels = (np.arange(256) - 127.5) * max(factor, 0.0) + 127.5
@@ -147,7 +147,7 @@ class FiberController:
     def deadband(self):
         return self.loop.get("zone_morte_um", 0.5)
 
-    # --- camera settings (exposure, gain, frame_rate, black_level go to Camera.py; contrast is display only) ---
+    # --- camera settings (exposure, gain, frame_rate, black_level go to camera_connection.py; contrast is display only) ---
     def has_camera_setting(self, name):
         return name == "contrast" or self.camera_running
 
@@ -501,7 +501,7 @@ class FiberGUI:
         auto = self.ctrl.auto
         stepper = self.ctrl.stepper_running
 
-        # camera settings need Camera.py, stage buttons need main_stepper.py; no manual move during auto
+        # camera settings need camera_connection.py, stage buttons need main_stepper.py; no manual move during auto
         for key, slider in self.cam_sliders.items():
             slider.set_enabled(live and self.ctrl.has_camera_setting(key))
         for el in (self.btn_start, self.btn_stop, self.step, self.target_toggle):

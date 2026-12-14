@@ -16,7 +16,7 @@ SOURCES_DIRECTORY = CONTENT_DIRECTORY / "sources"
 SHM_DIRECTORY = SOURCES_DIRECTORY / "shm"
 
 PROGRAMS = {
-    "camera": SOURCES_DIRECTORY / "filtrage" / "Camera.py",
+    "camera": SOURCES_DIRECTORY / "filtrage" / "camera_connection.py",
     "stepper": SOURCES_DIRECTORY / "stepper" / "main_stepper.py",
     # Miriam's all-in-one interface: opens the camera and the stage itself, launch it alone.
     "interface": SOURCES_DIRECTORY / "interface" / "main_interface.py",
@@ -27,7 +27,7 @@ PROGRAMS = {
 
 # Arguments passed to some programs on launch.
 PROGRAM_ARGUMENTS = {
-    "camera": ["--shm"],   # Camera.py publishes its images to shared memory
+    "camera": ["--shm"],   # camera_connection.py publishes its images to shared memory
 }
 
 # Active child processes
