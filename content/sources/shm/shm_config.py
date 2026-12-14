@@ -168,6 +168,11 @@ SHARED_VARIABLES = {
 
     # Section : VARIABLES RELATIVES AU RESEAU DE NEURONES
 
+    "predict_active": {
+        "initial_value": None,
+        "size": DEFAULT_SHM_SIZE,
+    },
+
     "prediction_fibre": {
         "initial_value": None,
         "size": 4096,
