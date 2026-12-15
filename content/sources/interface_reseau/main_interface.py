@@ -196,7 +196,8 @@ class FiberController:
         self.state = State()
         self.latest_jpeg = self._placeholder("Starting...")
 
-        self.suivi = Suivi()                # tracking memory of filtrage.py
+        self.suivi = Suivi() 
+        self.neural_zero_px = None               # tracking memory of filtrage.py
         self._forget = False                # ask the loop to reset the tracking positions
         self._img_dirty = True              # draw the first frame (or the "Load an image" message)
         self._frame_id = -1                 # last image sent to the neural network
@@ -215,10 +216,13 @@ class FiberController:
 
     # --- mode and image ---
     def set_mode(self, mode):
-        """Returns False if the mode cannot be used (Live without a live source)."""
         if mode == "Live" and isinstance(self.camera, NoSource):
             return False
-        self.mode = mode
+
+        if mode != self.mode:              # à ajouter
+            self.neural_zero_px = None     # à ajouter
+
+        self.mode = mode                   # déjà présent
         self.auto = False
         self._img_dirty = True
         self._forget = True
@@ -230,6 +234,15 @@ class FiberController:
 
     def redraw(self):
         self._img_dirty = True
+        
+    def tare_neural(self):
+    """Use the last displayed valid core prediction as the displacement zero."""
+    y = self.state.neural_y_px
+    if not shm.get("predict_active") or not np.isfinite(y):
+        return False
+    self.neural_zero_px = float(y)
+    self.redraw()
+    return True
 
     def load_image_bytes(self, data):
         img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_GRAYSCALE)
@@ -468,10 +481,23 @@ class FiberController:
     def _publish_raw(self, img, status, stage_um, neural_y_px=float("nan")):
         """Raw image only, with the line predicted by the neural network if there is one."""
         vue = cv2.resize(img, None, fx=0.5, fy=0.5)
-        if not np.isnan(neural_y_px):
+        is_neural = bool(shm.get("predict_active"))
+        zero = self.neural_zero_px if is_neural else None
+        has_prediction = np.isfinite(neural_y_px)
+
+        if zero is not None or has_prediction:
             vue = cv2.cvtColor(vue, cv2.COLOR_GRAY2BGR)
+
+        if zero is not None:
+            y0 = int(round(zero * 0.5))
+            for x in range(0, vue.shape[1], 24):
+                x_fin = min(x + 12, vue.shape[1] - 1)
+                cv2.line(vue, (x, y0), (x_fin, y0), (0, 255, 255), 1)
+
+        if has_prediction:
             y = int(round(neural_y_px * 0.5))
-            cv2.line(vue, (0, y), (vue.shape[1], y), (255, 0, 255), 2)
+            cv2.line(vue, (0, y), (vue.shape[1] - 1, y), (255, 0, 255), 2)
+       
         ok, buf = cv2.imencode(".jpg", vue)
         self.state = State(status=status,
                            stage_um=float("nan") if stage_um is None else stage_um,
@@ -740,6 +766,9 @@ class FiberGUI:
                         on_change=self.on_neural_enable,
                     )
                     self.lbl_neural = ui.label().classes("text-sm")
+                    self.btn_tare = ui.button("Mettre le cœur à zéro", on_click=self.on_neural_tare)
+                    self.btn_tare.disable()
+                    self.lbl_delta_neural = ui.label("Déplacement du cœur : —").classes("text-sm")
 
                 with ui.card().classes("w-full"):
                     ui.label("Asservissement automatique").classes("text-lg font-semibold")
@@ -831,6 +860,11 @@ class FiberGUI:
             self.neural_enable.value = False
             shm.set("predict_active", False)
         self.ctrl.redraw()
+    
+    def on_neural_tare(self):
+        if not self.ctrl.tare_neural():
+            ui.notify("Attends une prédiction valide pour faire le zéro.", type="warning")
+        self.refresh()
 
     def on_neural_enable(self, e):
         enabled = bool(e.value)
@@ -898,6 +932,13 @@ class FiberGUI:
         self.lbl_tilt.text = f"Tilt: {self._fmt(s.tilt_deg, '+.2f', '°')}"
         self.lbl_stage.text = f"Stage: {self._fmt(s.stage_um, '.1f', 'µm')}"
         self.lbl_neural.text = f"Cœur prédit : y = {self._fmt(s.neural_y_px, '.1f', 'px')}"
+        valide = bool(self.neural_enable.value) and np.isfinite(s.neural_y_px)
+        zero = self.ctrl.neural_zero_px
+        self.btn_tare.set_enabled(valide)
+        self.lbl_delta_neural.text = (
+            f"Déplacement du cœur : {s.neural_y_px - zero:+.1f} px"
+            if valide and zero is not None else "Déplacement du cœur : —"
+        )
         if s.stage_um is not None and not np.isnan(s.stage_um):
             # POS_y est exprimée en mm dans la configuration SHM.
             shm.set("POS_y", float(s.stage_um) / 1000.0)
