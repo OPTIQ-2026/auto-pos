@@ -1,0 +1,1944 @@
+
+<!doctype html>
+<html lang="fr" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+      
+      
+      
+      
+        <link rel="prev" href="./..">
+      
+      
+        <link rel="next" href="../etalonnage/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="zensical-0.0.70">
+    
+    
+      
+        <title>filtrage.py - Mesure du diamètre d'une fibre optique</title>
+      
+    
+    
+      
+        
+      
+      <link rel="stylesheet" href="../assets/stylesheets/modern/main.e442bf79.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,500,500i,700,700i%7CJetBrains+Mono:400,400i,700,700i&amp;display=fallback">
+        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_scope.pathname.endsWith("/")||(__md_scope=new URL(__md_scope.pathname+"/",location)),__md_hash=e=>[...e].reduce(((e,t)=>(e<<5)-e+t.charCodeAt(0)),0),__md_get=(e,t=localStorage,_=__md_scope)=>JSON.parse(t.getItem(_.pathname+"."+e)),__md_set=(e,t,_=localStorage,a=__md_scope)=>{try{_.setItem(a.pathname+"."+e,JSON.stringify(t))}catch(e){}},document.documentElement.setAttribute("data-platform",navigator.platform)</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    <body dir="ltr">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer" aria-hidden="true"></label>
+    <div data-md-component="skip">
+      <a href="#__skip" class="md-skip">
+        Aller au contenu
+      </a>
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="En-tête">
+    <a href="./.." title="Mesure du diamètre d&#x27;une fibre optique" class="md-header__button md-logo" aria-label="Mesure du diamètre d'une fibre optique" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-book-open" viewBox="0 0 24 24"><path d="M12 5v16M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer" aria-label="Navigation">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-menu" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Mesure du diamètre d'une fibre optique
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              filtrage.py
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search" aria-label="Recherche">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Recherche">
+  <button type="button" class="md-search__button">
+    Recherche
+  </button>
+</div>
+      
+    
+    <div class="md-header__source">
+      
+    </div>
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="./.." title="Mesure du diamètre d&#x27;une fibre optique" class="md-nav__button md-logo" aria-label="Mesure du diamètre d'une fibre optique" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-book-open" viewBox="0 0 24 24"><path d="M12 5v16M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></svg>
+
+    </a>
+    Mesure du diamètre d'une fibre optique
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Accueil
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  filtrage.py
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="././" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  filtrage.py
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+
+<nav class="md-nav md-nav--secondary" aria-label="Table des matières">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table des matières
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#filtrage.filtrer_dog" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        filtrer_dog
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#filtrage.profils_par_bande" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        profils_par_bande
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#filtrage.affiner" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        affiner
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#filtrage.profil_recale" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        profil_recale
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#filtrage.trouver_bord_haut" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        trouver_bord_haut
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#filtrage.trouver_bord_bas" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        trouver_bord_bas
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#filtrage.trouver_coeur" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        trouver_coeur
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#filtrage.mesurer_image" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        mesurer_image
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#filtrage.main" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        main
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../etalonnage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  etalonnage.py
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  
+                    
+                    
+                    
+                      
+                    
+                    
+                      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+                      <div class="md-sidebar-button__wrapper">
+                        <label class="md-sidebar-button" for="__toc"></label>
+                      </div>
+                    
+                  
+                  <div class="md-sidebar__inner">
+                    
+
+
+<nav class="md-nav md-nav--secondary" aria-label="Table des matières">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table des matières
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#filtrage.filtrer_dog" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        filtrer_dog
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#filtrage.profils_par_bande" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        profils_par_bande
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#filtrage.affiner" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        affiner
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#filtrage.profil_recale" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        profil_recale
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#filtrage.trouver_bord_haut" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        trouver_bord_haut
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#filtrage.trouver_bord_bas" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        trouver_bord_bas
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#filtrage.trouver_coeur" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        trouver_coeur
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#filtrage.mesurer_image" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        mesurer_image
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#filtrage.main" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        main
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                <a id="__skip" tabindex="-1"></a>
+                
+                  
+
+
+<div class="doc doc-object doc-module">
+
+
+
+<h1 id="filtrage" class="doc doc-heading">
+            <span class="doc doc-object-name doc-module-name">filtrage</span>
+
+
+<a href="#filtrage" class="headerlink" title="Permanent link">&para;</a></h1>
+
+    <div class="doc doc-contents first">
+
+        <p>Mesure du diamètre d'une fibre optique avec la caméra IDS ou une vidéo .avi.</p>
+<p>Aspect des bords (ASPECT_BORDS) :
+    "marches" (caméra du banc) : fond clair, chaque bord est une marche nette (clair -&gt; sombre
+              en haut, sombre -&gt; clair en bas). On cherche les bords sur la dérivée du profil.
+    "lignes"  (vidéo test) : le bord haut est une ligne claire, le bord bas une ligne sombre.
+Dans les deux cas le cœur donne deux lignes sombres plus faibles au milieu (cherchées sur le DoG).</p>
+<p>Pour chaque image :</p>
+<ol>
+<li>filtre DoG pour enlever le fond (et dérivée verticale pour les bords en "marches")</li>
+<li>profil d'intensité I(y), corrigé de l'inclinaison de la fibre</li>
+<li>position des deux bords et des deux lignes du cœur</li>
+<li>diamètre, taille du cœur et décentrage</li>
+</ol>
+<p>Lancer <code>python filtrage.py</code>, q pour arrêter. Les mesures sont enregistrées dans positions.csv.</p>
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="filtrage.filtrer_dog" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">filtrer_dog</span>
+
+
+<a href="#filtrage.filtrer_dog" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">filtrer_dog</span><span class="p">(</span><span class="n">img</span><span class="p">)</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Différence de gaussiennes : petit flou (SIGMA1) moins gros flou (SIGMA2).
+Enlève le fond et le bruit, garde les lignes fines.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>img</code>
+            </td>
+            <td>
+                  <code><span title="numpy.ndarray">ndarray</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Image en float32.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="numpy.ndarray">ndarray</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Image filtrée, valeurs autour de 0.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>filtrage\filtrage.py</code></summary>
+              <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#filtrage.filtrer_dog--source--__codelineno-0-169">169</a></span>
+<span class="normal"><a href="#filtrage.filtrer_dog--source--__codelineno-0-170">170</a></span>
+<span class="normal"><a href="#filtrage.filtrer_dog--source--__codelineno-0-171">171</a></span>
+<span class="normal"><a href="#filtrage.filtrer_dog--source--__codelineno-0-172">172</a></span>
+<span class="normal"><a href="#filtrage.filtrer_dog--source--__codelineno-0-173">173</a></span>
+<span class="normal"><a href="#filtrage.filtrer_dog--source--__codelineno-0-174">174</a></span>
+<span class="normal"><a href="#filtrage.filtrer_dog--source--__codelineno-0-175">175</a></span>
+<span class="normal"><a href="#filtrage.filtrer_dog--source--__codelineno-0-176">176</a></span>
+<span class="normal"><a href="#filtrage.filtrer_dog--source--__codelineno-0-177">177</a></span>
+<span class="normal"><a href="#filtrage.filtrer_dog--source--__codelineno-0-178">178</a></span>
+<span class="normal"><a href="#filtrage.filtrer_dog--source--__codelineno-0-179">179</a></span>
+<span class="normal"><a href="#filtrage.filtrer_dog--source--__codelineno-0-180">180</a></span></pre></div></td><td class="code"><div><pre><span></span><code><span id="filtrage.filtrer_dog--source--__span-0-169"><a id="filtrage.filtrer_dog--source--__codelineno-0-169" name="filtrage.filtrer_dog--source--__codelineno-0-169"></a><span class="k">def</span><span class="w"> </span><span class="nf">filtrer_dog</span><span class="p">(</span><span class="n">img</span><span class="p">):</span>
+</span><span id="filtrage.filtrer_dog--source--__span-0-170"><a id="filtrage.filtrer_dog--source--__codelineno-0-170" name="filtrage.filtrer_dog--source--__codelineno-0-170"></a><span class="w">    </span><span class="sd">"""</span>
+</span><span id="filtrage.filtrer_dog--source--__span-0-171"><a id="filtrage.filtrer_dog--source--__codelineno-0-171" name="filtrage.filtrer_dog--source--__codelineno-0-171"></a><span class="sd">    Différence de gaussiennes : petit flou (SIGMA1) moins gros flou (SIGMA2).</span>
+</span><span id="filtrage.filtrer_dog--source--__span-0-172"><a id="filtrage.filtrer_dog--source--__codelineno-0-172" name="filtrage.filtrer_dog--source--__codelineno-0-172"></a><span class="sd">    Enlève le fond et le bruit, garde les lignes fines.</span>
+</span><span id="filtrage.filtrer_dog--source--__span-0-173"><a id="filtrage.filtrer_dog--source--__codelineno-0-173" name="filtrage.filtrer_dog--source--__codelineno-0-173"></a>
+</span><span id="filtrage.filtrer_dog--source--__span-0-174"><a id="filtrage.filtrer_dog--source--__codelineno-0-174" name="filtrage.filtrer_dog--source--__codelineno-0-174"></a><span class="sd">    Args:</span>
+</span><span id="filtrage.filtrer_dog--source--__span-0-175"><a id="filtrage.filtrer_dog--source--__codelineno-0-175" name="filtrage.filtrer_dog--source--__codelineno-0-175"></a><span class="sd">        img (numpy.ndarray): Image en float32.</span>
+</span><span id="filtrage.filtrer_dog--source--__span-0-176"><a id="filtrage.filtrer_dog--source--__codelineno-0-176" name="filtrage.filtrer_dog--source--__codelineno-0-176"></a>
+</span><span id="filtrage.filtrer_dog--source--__span-0-177"><a id="filtrage.filtrer_dog--source--__codelineno-0-177" name="filtrage.filtrer_dog--source--__codelineno-0-177"></a><span class="sd">    Returns:</span>
+</span><span id="filtrage.filtrer_dog--source--__span-0-178"><a id="filtrage.filtrer_dog--source--__codelineno-0-178" name="filtrage.filtrer_dog--source--__codelineno-0-178"></a><span class="sd">        numpy.ndarray: Image filtrée, valeurs autour de 0.</span>
+</span><span id="filtrage.filtrer_dog--source--__span-0-179"><a id="filtrage.filtrer_dog--source--__codelineno-0-179" name="filtrage.filtrer_dog--source--__codelineno-0-179"></a><span class="sd">    """</span>
+</span><span id="filtrage.filtrer_dog--source--__span-0-180"><a id="filtrage.filtrer_dog--source--__codelineno-0-180" name="filtrage.filtrer_dog--source--__codelineno-0-180"></a>    <span class="k">return</span> <span class="n">cv2</span><span class="o">.</span><span class="n">GaussianBlur</span><span class="p">(</span><span class="n">img</span><span class="p">,</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span> <span class="n">SIGMA1</span><span class="p">)</span> <span class="o">-</span> <span class="n">cv2</span><span class="o">.</span><span class="n">GaussianBlur</span><span class="p">(</span><span class="n">img</span><span class="p">,</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span> <span class="n">SIGMA2</span><span class="p">)</span>
+</span></code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="filtrage.profils_par_bande" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">profils_par_bande</span>
+
+
+<a href="#filtrage.profils_par_bande" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">profils_par_bande</span><span class="p">(</span><span class="n">dog</span><span class="p">)</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Coupe l'image en NB_BANDES bandes verticales et fait le profil I(y) de chaque bande.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>dog</code>
+            </td>
+            <td>
+                  <code><span title="numpy.ndarray">ndarray</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Image filtrée.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="tuple">tuple</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>(B, xc) avec B les profils (un par bande) et xc le milieu de chaque bande,
+    compté depuis le centre de l'image (px).</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>filtrage\filtrage.py</code></summary>
+              <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#filtrage.profils_par_bande--source--__codelineno-0-183">183</a></span>
+<span class="normal"><a href="#filtrage.profils_par_bande--source--__codelineno-0-184">184</a></span>
+<span class="normal"><a href="#filtrage.profils_par_bande--source--__codelineno-0-185">185</a></span>
+<span class="normal"><a href="#filtrage.profils_par_bande--source--__codelineno-0-186">186</a></span>
+<span class="normal"><a href="#filtrage.profils_par_bande--source--__codelineno-0-187">187</a></span>
+<span class="normal"><a href="#filtrage.profils_par_bande--source--__codelineno-0-188">188</a></span>
+<span class="normal"><a href="#filtrage.profils_par_bande--source--__codelineno-0-189">189</a></span>
+<span class="normal"><a href="#filtrage.profils_par_bande--source--__codelineno-0-190">190</a></span>
+<span class="normal"><a href="#filtrage.profils_par_bande--source--__codelineno-0-191">191</a></span>
+<span class="normal"><a href="#filtrage.profils_par_bande--source--__codelineno-0-192">192</a></span>
+<span class="normal"><a href="#filtrage.profils_par_bande--source--__codelineno-0-193">193</a></span>
+<span class="normal"><a href="#filtrage.profils_par_bande--source--__codelineno-0-194">194</a></span>
+<span class="normal"><a href="#filtrage.profils_par_bande--source--__codelineno-0-195">195</a></span>
+<span class="normal"><a href="#filtrage.profils_par_bande--source--__codelineno-0-196">196</a></span>
+<span class="normal"><a href="#filtrage.profils_par_bande--source--__codelineno-0-197">197</a></span>
+<span class="normal"><a href="#filtrage.profils_par_bande--source--__codelineno-0-198">198</a></span></pre></div></td><td class="code"><div><pre><span></span><code><span id="filtrage.profils_par_bande--source--__span-0-183"><a id="filtrage.profils_par_bande--source--__codelineno-0-183" name="filtrage.profils_par_bande--source--__codelineno-0-183"></a><span class="k">def</span><span class="w"> </span><span class="nf">profils_par_bande</span><span class="p">(</span><span class="n">dog</span><span class="p">):</span>
+</span><span id="filtrage.profils_par_bande--source--__span-0-184"><a id="filtrage.profils_par_bande--source--__codelineno-0-184" name="filtrage.profils_par_bande--source--__codelineno-0-184"></a><span class="w">    </span><span class="sd">"""</span>
+</span><span id="filtrage.profils_par_bande--source--__span-0-185"><a id="filtrage.profils_par_bande--source--__codelineno-0-185" name="filtrage.profils_par_bande--source--__codelineno-0-185"></a><span class="sd">    Coupe l'image en NB_BANDES bandes verticales et fait le profil I(y) de chaque bande.</span>
+</span><span id="filtrage.profils_par_bande--source--__span-0-186"><a id="filtrage.profils_par_bande--source--__codelineno-0-186" name="filtrage.profils_par_bande--source--__codelineno-0-186"></a>
+</span><span id="filtrage.profils_par_bande--source--__span-0-187"><a id="filtrage.profils_par_bande--source--__codelineno-0-187" name="filtrage.profils_par_bande--source--__codelineno-0-187"></a><span class="sd">    Args:</span>
+</span><span id="filtrage.profils_par_bande--source--__span-0-188"><a id="filtrage.profils_par_bande--source--__codelineno-0-188" name="filtrage.profils_par_bande--source--__codelineno-0-188"></a><span class="sd">        dog (numpy.ndarray): Image filtrée.</span>
+</span><span id="filtrage.profils_par_bande--source--__span-0-189"><a id="filtrage.profils_par_bande--source--__codelineno-0-189" name="filtrage.profils_par_bande--source--__codelineno-0-189"></a>
+</span><span id="filtrage.profils_par_bande--source--__span-0-190"><a id="filtrage.profils_par_bande--source--__codelineno-0-190" name="filtrage.profils_par_bande--source--__codelineno-0-190"></a><span class="sd">    Returns:</span>
+</span><span id="filtrage.profils_par_bande--source--__span-0-191"><a id="filtrage.profils_par_bande--source--__codelineno-0-191" name="filtrage.profils_par_bande--source--__codelineno-0-191"></a><span class="sd">        tuple: (B, xc) avec B les profils (un par bande) et xc le milieu de chaque bande,</span>
+</span><span id="filtrage.profils_par_bande--source--__span-0-192"><a id="filtrage.profils_par_bande--source--__codelineno-0-192" name="filtrage.profils_par_bande--source--__codelineno-0-192"></a><span class="sd">            compté depuis le centre de l'image (px).</span>
+</span><span id="filtrage.profils_par_bande--source--__span-0-193"><a id="filtrage.profils_par_bande--source--__codelineno-0-193" name="filtrage.profils_par_bande--source--__codelineno-0-193"></a><span class="sd">    """</span>
+</span><span id="filtrage.profils_par_bande--source--__span-0-194"><a id="filtrage.profils_par_bande--source--__codelineno-0-194" name="filtrage.profils_par_bande--source--__codelineno-0-194"></a>    <span class="n">W</span> <span class="o">=</span> <span class="n">dog</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span>
+</span><span id="filtrage.profils_par_bande--source--__span-0-195"><a id="filtrage.profils_par_bande--source--__codelineno-0-195" name="filtrage.profils_par_bande--source--__codelineno-0-195"></a>    <span class="n">limites</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">W</span><span class="p">,</span> <span class="n">NB_BANDES</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">int</span><span class="p">)</span>
+</span><span id="filtrage.profils_par_bande--source--__span-0-196"><a id="filtrage.profils_par_bande--source--__codelineno-0-196" name="filtrage.profils_par_bande--source--__codelineno-0-196"></a>    <span class="n">B</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">dog</span><span class="p">[:,</span> <span class="n">limites</span><span class="p">[</span><span class="n">i</span><span class="p">]:</span><span class="n">limites</span><span class="p">[</span><span class="n">i</span> <span class="o">+</span> <span class="mi">1</span><span class="p">]]</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">NB_BANDES</span><span class="p">)])</span>
+</span><span id="filtrage.profils_par_bande--source--__span-0-197"><a id="filtrage.profils_par_bande--source--__codelineno-0-197" name="filtrage.profils_par_bande--source--__codelineno-0-197"></a>    <span class="n">xc</span> <span class="o">=</span> <span class="p">(</span><span class="n">limites</span><span class="p">[:</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">+</span> <span class="n">limites</span><span class="p">[</span><span class="mi">1</span><span class="p">:])</span> <span class="o">/</span> <span class="mi">2</span> <span class="o">-</span> <span class="n">W</span> <span class="o">/</span> <span class="mi">2</span>
+</span><span id="filtrage.profils_par_bande--source--__span-0-198"><a id="filtrage.profils_par_bande--source--__codelineno-0-198" name="filtrage.profils_par_bande--source--__codelineno-0-198"></a>    <span class="k">return</span> <span class="n">B</span><span class="p">,</span> <span class="n">xc</span>
+</span></code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="filtrage.affiner" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">affiner</span>
+
+
+<a href="#filtrage.affiner" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">affiner</span><span class="p">(</span><span class="n">P</span><span class="p">,</span> <span class="n">k</span><span class="p">)</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Position d'un maximum ou d'un minimum au dixième de pixel :
+sommet de la parabole qui passe par k et ses deux voisins.
+Si k n'est pas un extremum, le sommet de la parabole peut être très loin : on garde k.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>P</code>
+            </td>
+            <td>
+                  <code><span title="numpy.ndarray">ndarray</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Profil.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>k</code>
+            </td>
+            <td>
+                  <code><span title="int">int</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Indice de l'extremum au pixel près.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="float">float</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Position précise (px).</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>filtrage\filtrage.py</code></summary>
+              <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#filtrage.affiner--source--__codelineno-0-217">217</a></span>
+<span class="normal"><a href="#filtrage.affiner--source--__codelineno-0-218">218</a></span>
+<span class="normal"><a href="#filtrage.affiner--source--__codelineno-0-219">219</a></span>
+<span class="normal"><a href="#filtrage.affiner--source--__codelineno-0-220">220</a></span>
+<span class="normal"><a href="#filtrage.affiner--source--__codelineno-0-221">221</a></span>
+<span class="normal"><a href="#filtrage.affiner--source--__codelineno-0-222">222</a></span>
+<span class="normal"><a href="#filtrage.affiner--source--__codelineno-0-223">223</a></span>
+<span class="normal"><a href="#filtrage.affiner--source--__codelineno-0-224">224</a></span>
+<span class="normal"><a href="#filtrage.affiner--source--__codelineno-0-225">225</a></span>
+<span class="normal"><a href="#filtrage.affiner--source--__codelineno-0-226">226</a></span>
+<span class="normal"><a href="#filtrage.affiner--source--__codelineno-0-227">227</a></span>
+<span class="normal"><a href="#filtrage.affiner--source--__codelineno-0-228">228</a></span>
+<span class="normal"><a href="#filtrage.affiner--source--__codelineno-0-229">229</a></span>
+<span class="normal"><a href="#filtrage.affiner--source--__codelineno-0-230">230</a></span>
+<span class="normal"><a href="#filtrage.affiner--source--__codelineno-0-231">231</a></span>
+<span class="normal"><a href="#filtrage.affiner--source--__codelineno-0-232">232</a></span>
+<span class="normal"><a href="#filtrage.affiner--source--__codelineno-0-233">233</a></span></pre></div></td><td class="code"><div><pre><span></span><code><span id="filtrage.affiner--source--__span-0-217"><a id="filtrage.affiner--source--__codelineno-0-217" name="filtrage.affiner--source--__codelineno-0-217"></a><span class="k">def</span><span class="w"> </span><span class="nf">affiner</span><span class="p">(</span><span class="n">P</span><span class="p">,</span> <span class="n">k</span><span class="p">):</span>
+</span><span id="filtrage.affiner--source--__span-0-218"><a id="filtrage.affiner--source--__codelineno-0-218" name="filtrage.affiner--source--__codelineno-0-218"></a><span class="w">    </span><span class="sd">"""</span>
+</span><span id="filtrage.affiner--source--__span-0-219"><a id="filtrage.affiner--source--__codelineno-0-219" name="filtrage.affiner--source--__codelineno-0-219"></a><span class="sd">    Position d'un maximum ou d'un minimum au dixième de pixel :</span>
+</span><span id="filtrage.affiner--source--__span-0-220"><a id="filtrage.affiner--source--__codelineno-0-220" name="filtrage.affiner--source--__codelineno-0-220"></a><span class="sd">    sommet de la parabole qui passe par k et ses deux voisins.</span>
+</span><span id="filtrage.affiner--source--__span-0-221"><a id="filtrage.affiner--source--__codelineno-0-221" name="filtrage.affiner--source--__codelineno-0-221"></a><span class="sd">    Si k n'est pas un extremum, le sommet de la parabole peut être très loin : on garde k.</span>
+</span><span id="filtrage.affiner--source--__span-0-222"><a id="filtrage.affiner--source--__codelineno-0-222" name="filtrage.affiner--source--__codelineno-0-222"></a>
+</span><span id="filtrage.affiner--source--__span-0-223"><a id="filtrage.affiner--source--__codelineno-0-223" name="filtrage.affiner--source--__codelineno-0-223"></a><span class="sd">    Args:</span>
+</span><span id="filtrage.affiner--source--__span-0-224"><a id="filtrage.affiner--source--__codelineno-0-224" name="filtrage.affiner--source--__codelineno-0-224"></a><span class="sd">        P (numpy.ndarray): Profil.</span>
+</span><span id="filtrage.affiner--source--__span-0-225"><a id="filtrage.affiner--source--__codelineno-0-225" name="filtrage.affiner--source--__codelineno-0-225"></a><span class="sd">        k (int): Indice de l'extremum au pixel près.</span>
+</span><span id="filtrage.affiner--source--__span-0-226"><a id="filtrage.affiner--source--__codelineno-0-226" name="filtrage.affiner--source--__codelineno-0-226"></a>
+</span><span id="filtrage.affiner--source--__span-0-227"><a id="filtrage.affiner--source--__codelineno-0-227" name="filtrage.affiner--source--__codelineno-0-227"></a><span class="sd">    Returns:</span>
+</span><span id="filtrage.affiner--source--__span-0-228"><a id="filtrage.affiner--source--__codelineno-0-228" name="filtrage.affiner--source--__codelineno-0-228"></a><span class="sd">        float: Position précise (px).</span>
+</span><span id="filtrage.affiner--source--__span-0-229"><a id="filtrage.affiner--source--__codelineno-0-229" name="filtrage.affiner--source--__codelineno-0-229"></a><span class="sd">    """</span>
+</span><span id="filtrage.affiner--source--__span-0-230"><a id="filtrage.affiner--source--__codelineno-0-230" name="filtrage.affiner--source--__codelineno-0-230"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="n">est_extremum</span><span class="p">(</span><span class="n">P</span><span class="p">,</span> <span class="n">k</span><span class="p">):</span>
+</span><span id="filtrage.affiner--source--__span-0-231"><a id="filtrage.affiner--source--__codelineno-0-231" name="filtrage.affiner--source--__codelineno-0-231"></a>        <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">k</span><span class="p">)</span>
+</span><span id="filtrage.affiner--source--__span-0-232"><a id="filtrage.affiner--source--__codelineno-0-232" name="filtrage.affiner--source--__codelineno-0-232"></a>    <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">c</span> <span class="o">=</span> <span class="n">P</span><span class="p">[</span><span class="n">k</span> <span class="o">-</span> <span class="mi">1</span><span class="p">],</span> <span class="n">P</span><span class="p">[</span><span class="n">k</span><span class="p">],</span> <span class="n">P</span><span class="p">[</span><span class="n">k</span> <span class="o">+</span> <span class="mi">1</span><span class="p">]</span>
+</span><span id="filtrage.affiner--source--__span-0-233"><a id="filtrage.affiner--source--__codelineno-0-233" name="filtrage.affiner--source--__codelineno-0-233"></a>    <span class="k">return</span> <span class="n">k</span> <span class="o">+</span> <span class="mf">0.5</span> <span class="o">*</span> <span class="p">(</span><span class="n">a</span> <span class="o">-</span> <span class="n">c</span><span class="p">)</span> <span class="o">/</span> <span class="p">(</span><span class="n">a</span> <span class="o">-</span> <span class="mi">2</span> <span class="o">*</span> <span class="n">b</span> <span class="o">+</span> <span class="n">c</span><span class="p">)</span>   <span class="c1"># toujours à moins d'un demi-pixel de k</span>
+</span></code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="filtrage.profil_recale" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">profil_recale</span>
+
+
+<a href="#filtrage.profil_recale" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">profil_recale</span><span class="p">(</span><span class="n">B</span><span class="p">,</span> <span class="n">xc</span><span class="p">,</span> <span class="n">pente</span><span class="p">)</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Remet la fibre à l'horizontale : décale chaque profil de pente * xc puis fait la moyenne.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>B</code>
+            </td>
+            <td>
+                  <code><span title="numpy.ndarray">ndarray</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Profils des bandes.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>xc</code>
+            </td>
+            <td>
+                  <code><span title="numpy.ndarray">ndarray</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Milieu des bandes (px).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>pente</code>
+            </td>
+            <td>
+                  <code><span title="float">float</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Pente de la fibre.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="numpy.ndarray">ndarray</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Profil I(y) corrigé.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>filtrage\filtrage.py</code></summary>
+              <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#filtrage.profil_recale--source--__codelineno-0-258">258</a></span>
+<span class="normal"><a href="#filtrage.profil_recale--source--__codelineno-0-259">259</a></span>
+<span class="normal"><a href="#filtrage.profil_recale--source--__codelineno-0-260">260</a></span>
+<span class="normal"><a href="#filtrage.profil_recale--source--__codelineno-0-261">261</a></span>
+<span class="normal"><a href="#filtrage.profil_recale--source--__codelineno-0-262">262</a></span>
+<span class="normal"><a href="#filtrage.profil_recale--source--__codelineno-0-263">263</a></span>
+<span class="normal"><a href="#filtrage.profil_recale--source--__codelineno-0-264">264</a></span>
+<span class="normal"><a href="#filtrage.profil_recale--source--__codelineno-0-265">265</a></span>
+<span class="normal"><a href="#filtrage.profil_recale--source--__codelineno-0-266">266</a></span>
+<span class="normal"><a href="#filtrage.profil_recale--source--__codelineno-0-267">267</a></span>
+<span class="normal"><a href="#filtrage.profil_recale--source--__codelineno-0-268">268</a></span>
+<span class="normal"><a href="#filtrage.profil_recale--source--__codelineno-0-269">269</a></span>
+<span class="normal"><a href="#filtrage.profil_recale--source--__codelineno-0-270">270</a></span>
+<span class="normal"><a href="#filtrage.profil_recale--source--__codelineno-0-271">271</a></span></pre></div></td><td class="code"><div><pre><span></span><code><span id="filtrage.profil_recale--source--__span-0-258"><a id="filtrage.profil_recale--source--__codelineno-0-258" name="filtrage.profil_recale--source--__codelineno-0-258"></a><span class="k">def</span><span class="w"> </span><span class="nf">profil_recale</span><span class="p">(</span><span class="n">B</span><span class="p">,</span> <span class="n">xc</span><span class="p">,</span> <span class="n">pente</span><span class="p">):</span>
+</span><span id="filtrage.profil_recale--source--__span-0-259"><a id="filtrage.profil_recale--source--__codelineno-0-259" name="filtrage.profil_recale--source--__codelineno-0-259"></a><span class="w">    </span><span class="sd">"""</span>
+</span><span id="filtrage.profil_recale--source--__span-0-260"><a id="filtrage.profil_recale--source--__codelineno-0-260" name="filtrage.profil_recale--source--__codelineno-0-260"></a><span class="sd">    Remet la fibre à l'horizontale : décale chaque profil de pente * xc puis fait la moyenne.</span>
+</span><span id="filtrage.profil_recale--source--__span-0-261"><a id="filtrage.profil_recale--source--__codelineno-0-261" name="filtrage.profil_recale--source--__codelineno-0-261"></a>
+</span><span id="filtrage.profil_recale--source--__span-0-262"><a id="filtrage.profil_recale--source--__codelineno-0-262" name="filtrage.profil_recale--source--__codelineno-0-262"></a><span class="sd">    Args:</span>
+</span><span id="filtrage.profil_recale--source--__span-0-263"><a id="filtrage.profil_recale--source--__codelineno-0-263" name="filtrage.profil_recale--source--__codelineno-0-263"></a><span class="sd">        B (numpy.ndarray): Profils des bandes.</span>
+</span><span id="filtrage.profil_recale--source--__span-0-264"><a id="filtrage.profil_recale--source--__codelineno-0-264" name="filtrage.profil_recale--source--__codelineno-0-264"></a><span class="sd">        xc (numpy.ndarray): Milieu des bandes (px).</span>
+</span><span id="filtrage.profil_recale--source--__span-0-265"><a id="filtrage.profil_recale--source--__codelineno-0-265" name="filtrage.profil_recale--source--__codelineno-0-265"></a><span class="sd">        pente (float): Pente de la fibre.</span>
+</span><span id="filtrage.profil_recale--source--__span-0-266"><a id="filtrage.profil_recale--source--__codelineno-0-266" name="filtrage.profil_recale--source--__codelineno-0-266"></a>
+</span><span id="filtrage.profil_recale--source--__span-0-267"><a id="filtrage.profil_recale--source--__codelineno-0-267" name="filtrage.profil_recale--source--__codelineno-0-267"></a><span class="sd">    Returns:</span>
+</span><span id="filtrage.profil_recale--source--__span-0-268"><a id="filtrage.profil_recale--source--__codelineno-0-268" name="filtrage.profil_recale--source--__codelineno-0-268"></a><span class="sd">        numpy.ndarray: Profil I(y) corrigé.</span>
+</span><span id="filtrage.profil_recale--source--__span-0-269"><a id="filtrage.profil_recale--source--__codelineno-0-269" name="filtrage.profil_recale--source--__codelineno-0-269"></a><span class="sd">    """</span>
+</span><span id="filtrage.profil_recale--source--__span-0-270"><a id="filtrage.profil_recale--source--__codelineno-0-270" name="filtrage.profil_recale--source--__codelineno-0-270"></a>    <span class="n">y</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">B</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+</span><span id="filtrage.profil_recale--source--__span-0-271"><a id="filtrage.profil_recale--source--__codelineno-0-271" name="filtrage.profil_recale--source--__codelineno-0-271"></a>    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">([</span><span class="n">np</span><span class="o">.</span><span class="n">interp</span><span class="p">(</span><span class="n">y</span> <span class="o">+</span> <span class="n">pente</span> <span class="o">*</span> <span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">J</span><span class="p">)</span> <span class="k">for</span> <span class="n">J</span><span class="p">,</span> <span class="n">x</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">B</span><span class="p">,</span> <span class="n">xc</span><span class="p">)],</span> <span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+</span></code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="filtrage.trouver_bord_haut" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">trouver_bord_haut</span>
+
+
+<a href="#filtrage.trouver_bord_haut" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">trouver_bord_haut</span><span class="p">(</span><span class="n">I</span><span class="p">,</span> <span class="n">y_precedent</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Bord haut = ligne claire = maximum du profil.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>I</code>
+            </td>
+            <td>
+                  <code><span title="numpy.ndarray">ndarray</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Profil filtré.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>y_precedent</code>
+            </td>
+            <td>
+                  <code><span title="float">float</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Position sur l'image d'avant (px). Si elle est donnée,
+on cherche seulement à &plusmn; FENETRE_SUIVI_HAUT autour.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="tuple">tuple</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>(y, contraste) position du bord (px) et hauteur du pic,
+    contraste 0 (non fiable) si le maximum est au bord de la zone, sans vrai pic.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>filtrage\filtrage.py</code></summary>
+              <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#filtrage.trouver_bord_haut--source--__codelineno-0-274">274</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_haut--source--__codelineno-0-275">275</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_haut--source--__codelineno-0-276">276</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_haut--source--__codelineno-0-277">277</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_haut--source--__codelineno-0-278">278</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_haut--source--__codelineno-0-279">279</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_haut--source--__codelineno-0-280">280</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_haut--source--__codelineno-0-281">281</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_haut--source--__codelineno-0-282">282</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_haut--source--__codelineno-0-283">283</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_haut--source--__codelineno-0-284">284</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_haut--source--__codelineno-0-285">285</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_haut--source--__codelineno-0-286">286</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_haut--source--__codelineno-0-287">287</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_haut--source--__codelineno-0-288">288</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_haut--source--__codelineno-0-289">289</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_haut--source--__codelineno-0-290">290</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_haut--source--__codelineno-0-291">291</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_haut--source--__codelineno-0-292">292</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_haut--source--__codelineno-0-293">293</a></span></pre></div></td><td class="code"><div><pre><span></span><code><span id="filtrage.trouver_bord_haut--source--__span-0-274"><a id="filtrage.trouver_bord_haut--source--__codelineno-0-274" name="filtrage.trouver_bord_haut--source--__codelineno-0-274"></a><span class="k">def</span><span class="w"> </span><span class="nf">trouver_bord_haut</span><span class="p">(</span><span class="n">I</span><span class="p">,</span> <span class="n">y_precedent</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+</span><span id="filtrage.trouver_bord_haut--source--__span-0-275"><a id="filtrage.trouver_bord_haut--source--__codelineno-0-275" name="filtrage.trouver_bord_haut--source--__codelineno-0-275"></a><span class="w">    </span><span class="sd">"""</span>
+</span><span id="filtrage.trouver_bord_haut--source--__span-0-276"><a id="filtrage.trouver_bord_haut--source--__codelineno-0-276" name="filtrage.trouver_bord_haut--source--__codelineno-0-276"></a><span class="sd">    Bord haut = ligne claire = maximum du profil.</span>
+</span><span id="filtrage.trouver_bord_haut--source--__span-0-277"><a id="filtrage.trouver_bord_haut--source--__codelineno-0-277" name="filtrage.trouver_bord_haut--source--__codelineno-0-277"></a>
+</span><span id="filtrage.trouver_bord_haut--source--__span-0-278"><a id="filtrage.trouver_bord_haut--source--__codelineno-0-278" name="filtrage.trouver_bord_haut--source--__codelineno-0-278"></a><span class="sd">    Args:</span>
+</span><span id="filtrage.trouver_bord_haut--source--__span-0-279"><a id="filtrage.trouver_bord_haut--source--__codelineno-0-279" name="filtrage.trouver_bord_haut--source--__codelineno-0-279"></a><span class="sd">        I (numpy.ndarray): Profil filtré.</span>
+</span><span id="filtrage.trouver_bord_haut--source--__span-0-280"><a id="filtrage.trouver_bord_haut--source--__codelineno-0-280" name="filtrage.trouver_bord_haut--source--__codelineno-0-280"></a><span class="sd">        y_precedent (float, optional): Position sur l'image d'avant (px). Si elle est donnée,</span>
+</span><span id="filtrage.trouver_bord_haut--source--__span-0-281"><a id="filtrage.trouver_bord_haut--source--__codelineno-0-281" name="filtrage.trouver_bord_haut--source--__codelineno-0-281"></a><span class="sd">            on cherche seulement à +/- FENETRE_SUIVI_HAUT autour.</span>
+</span><span id="filtrage.trouver_bord_haut--source--__span-0-282"><a id="filtrage.trouver_bord_haut--source--__codelineno-0-282" name="filtrage.trouver_bord_haut--source--__codelineno-0-282"></a>
+</span><span id="filtrage.trouver_bord_haut--source--__span-0-283"><a id="filtrage.trouver_bord_haut--source--__codelineno-0-283" name="filtrage.trouver_bord_haut--source--__codelineno-0-283"></a><span class="sd">    Returns:</span>
+</span><span id="filtrage.trouver_bord_haut--source--__span-0-284"><a id="filtrage.trouver_bord_haut--source--__codelineno-0-284" name="filtrage.trouver_bord_haut--source--__codelineno-0-284"></a><span class="sd">        tuple: (y, contraste) position du bord (px) et hauteur du pic,</span>
+</span><span id="filtrage.trouver_bord_haut--source--__span-0-285"><a id="filtrage.trouver_bord_haut--source--__codelineno-0-285" name="filtrage.trouver_bord_haut--source--__codelineno-0-285"></a><span class="sd">            contraste 0 (non fiable) si le maximum est au bord de la zone, sans vrai pic.</span>
+</span><span id="filtrage.trouver_bord_haut--source--__span-0-286"><a id="filtrage.trouver_bord_haut--source--__codelineno-0-286" name="filtrage.trouver_bord_haut--source--__codelineno-0-286"></a><span class="sd">    """</span>
+</span><span id="filtrage.trouver_bord_haut--source--__span-0-287"><a id="filtrage.trouver_bord_haut--source--__codelineno-0-287" name="filtrage.trouver_bord_haut--source--__codelineno-0-287"></a>    <span class="n">debut</span><span class="p">,</span> <span class="n">fin</span> <span class="o">=</span> <span class="n">MARGE_BORD</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">I</span><span class="p">)</span> <span class="o">-</span> <span class="n">MARGE_BORD</span>
+</span><span id="filtrage.trouver_bord_haut--source--__span-0-288"><a id="filtrage.trouver_bord_haut--source--__codelineno-0-288" name="filtrage.trouver_bord_haut--source--__codelineno-0-288"></a>    <span class="k">if</span> <span class="n">y_precedent</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>   <span class="c1"># on cherche près de la position de l'image d'avant</span>
+</span><span id="filtrage.trouver_bord_haut--source--__span-0-289"><a id="filtrage.trouver_bord_haut--source--__codelineno-0-289" name="filtrage.trouver_bord_haut--source--__codelineno-0-289"></a>        <span class="n">debut</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">debut</span><span class="p">,</span> <span class="nb">int</span><span class="p">(</span><span class="n">y_precedent</span><span class="p">)</span> <span class="o">-</span> <span class="n">FENETRE_SUIVI_HAUT</span><span class="p">)</span>
+</span><span id="filtrage.trouver_bord_haut--source--__span-0-290"><a id="filtrage.trouver_bord_haut--source--__codelineno-0-290" name="filtrage.trouver_bord_haut--source--__codelineno-0-290"></a>        <span class="n">fin</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">fin</span><span class="p">,</span> <span class="nb">int</span><span class="p">(</span><span class="n">y_precedent</span><span class="p">)</span> <span class="o">+</span> <span class="n">FENETRE_SUIVI_HAUT</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span>
+</span><span id="filtrage.trouver_bord_haut--source--__span-0-291"><a id="filtrage.trouver_bord_haut--source--__codelineno-0-291" name="filtrage.trouver_bord_haut--source--__codelineno-0-291"></a>    <span class="n">k</span> <span class="o">=</span> <span class="n">debut</span> <span class="o">+</span> <span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">argmax</span><span class="p">(</span><span class="n">I</span><span class="p">[</span><span class="n">debut</span><span class="p">:</span><span class="n">fin</span><span class="p">]))</span>
+</span><span id="filtrage.trouver_bord_haut--source--__span-0-292"><a id="filtrage.trouver_bord_haut--source--__codelineno-0-292" name="filtrage.trouver_bord_haut--source--__codelineno-0-292"></a>    <span class="n">contraste</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">I</span><span class="p">[</span><span class="n">k</span><span class="p">])</span> <span class="k">if</span> <span class="n">est_extremum</span><span class="p">(</span><span class="n">I</span><span class="p">,</span> <span class="n">k</span><span class="p">)</span> <span class="k">else</span> <span class="mf">0.0</span>
+</span><span id="filtrage.trouver_bord_haut--source--__span-0-293"><a id="filtrage.trouver_bord_haut--source--__codelineno-0-293" name="filtrage.trouver_bord_haut--source--__codelineno-0-293"></a>    <span class="k">return</span> <span class="n">affiner</span><span class="p">(</span><span class="n">I</span><span class="p">,</span> <span class="n">k</span><span class="p">),</span> <span class="n">contraste</span>
+</span></code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="filtrage.trouver_bord_bas" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">trouver_bord_bas</span>
+
+
+<a href="#filtrage.trouver_bord_bas" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">trouver_bord_bas</span><span class="p">(</span><span class="n">I</span><span class="p">,</span> <span class="n">y_haut</span><span class="p">,</span> <span class="n">y_precedent</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Bord bas = ligne sombre = minimum du profil,
+cherché à DIAMETRE_ATTENDU_UM &plusmn; TOLERANCE_UM sous le bord haut.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>I</code>
+            </td>
+            <td>
+                  <code><span title="numpy.ndarray">ndarray</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Profil filtré.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>y_haut</code>
+            </td>
+            <td>
+                  <code><span title="float">float</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Position du bord haut (px).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>y_precedent</code>
+            </td>
+            <td>
+                  <code><span title="float">float</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Position sur l'image d'avant (px), None si perdue.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="tuple">tuple</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>(y, contraste) position du bord (px) et profondeur du creux,
+    (nan, 0) si la zone sort de l'image.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>filtrage\filtrage.py</code></summary>
+              <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#filtrage.trouver_bord_bas--source--__codelineno-0-328">328</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_bas--source--__codelineno-0-329">329</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_bas--source--__codelineno-0-330">330</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_bas--source--__codelineno-0-331">331</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_bas--source--__codelineno-0-332">332</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_bas--source--__codelineno-0-333">333</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_bas--source--__codelineno-0-334">334</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_bas--source--__codelineno-0-335">335</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_bas--source--__codelineno-0-336">336</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_bas--source--__codelineno-0-337">337</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_bas--source--__codelineno-0-338">338</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_bas--source--__codelineno-0-339">339</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_bas--source--__codelineno-0-340">340</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_bas--source--__codelineno-0-341">341</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_bas--source--__codelineno-0-342">342</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_bas--source--__codelineno-0-343">343</a></span>
+<span class="normal"><a href="#filtrage.trouver_bord_bas--source--__codelineno-0-344">344</a></span></pre></div></td><td class="code"><div><pre><span></span><code><span id="filtrage.trouver_bord_bas--source--__span-0-328"><a id="filtrage.trouver_bord_bas--source--__codelineno-0-328" name="filtrage.trouver_bord_bas--source--__codelineno-0-328"></a><span class="k">def</span><span class="w"> </span><span class="nf">trouver_bord_bas</span><span class="p">(</span><span class="n">I</span><span class="p">,</span> <span class="n">y_haut</span><span class="p">,</span> <span class="n">y_precedent</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+</span><span id="filtrage.trouver_bord_bas--source--__span-0-329"><a id="filtrage.trouver_bord_bas--source--__codelineno-0-329" name="filtrage.trouver_bord_bas--source--__codelineno-0-329"></a><span class="w">    </span><span class="sd">"""</span>
+</span><span id="filtrage.trouver_bord_bas--source--__span-0-330"><a id="filtrage.trouver_bord_bas--source--__codelineno-0-330" name="filtrage.trouver_bord_bas--source--__codelineno-0-330"></a><span class="sd">    Bord bas = ligne sombre = minimum du profil,</span>
+</span><span id="filtrage.trouver_bord_bas--source--__span-0-331"><a id="filtrage.trouver_bord_bas--source--__codelineno-0-331" name="filtrage.trouver_bord_bas--source--__codelineno-0-331"></a><span class="sd">    cherché à DIAMETRE_ATTENDU_UM +/- TOLERANCE_UM sous le bord haut.</span>
+</span><span id="filtrage.trouver_bord_bas--source--__span-0-332"><a id="filtrage.trouver_bord_bas--source--__codelineno-0-332" name="filtrage.trouver_bord_bas--source--__codelineno-0-332"></a>
+</span><span id="filtrage.trouver_bord_bas--source--__span-0-333"><a id="filtrage.trouver_bord_bas--source--__codelineno-0-333" name="filtrage.trouver_bord_bas--source--__codelineno-0-333"></a><span class="sd">    Args:</span>
+</span><span id="filtrage.trouver_bord_bas--source--__span-0-334"><a id="filtrage.trouver_bord_bas--source--__codelineno-0-334" name="filtrage.trouver_bord_bas--source--__codelineno-0-334"></a><span class="sd">        I (numpy.ndarray): Profil filtré.</span>
+</span><span id="filtrage.trouver_bord_bas--source--__span-0-335"><a id="filtrage.trouver_bord_bas--source--__codelineno-0-335" name="filtrage.trouver_bord_bas--source--__codelineno-0-335"></a><span class="sd">        y_haut (float): Position du bord haut (px).</span>
+</span><span id="filtrage.trouver_bord_bas--source--__span-0-336"><a id="filtrage.trouver_bord_bas--source--__codelineno-0-336" name="filtrage.trouver_bord_bas--source--__codelineno-0-336"></a><span class="sd">        y_precedent (float, optional): Position sur l'image d'avant (px), None si perdue.</span>
+</span><span id="filtrage.trouver_bord_bas--source--__span-0-337"><a id="filtrage.trouver_bord_bas--source--__codelineno-0-337" name="filtrage.trouver_bord_bas--source--__codelineno-0-337"></a>
+</span><span id="filtrage.trouver_bord_bas--source--__span-0-338"><a id="filtrage.trouver_bord_bas--source--__codelineno-0-338" name="filtrage.trouver_bord_bas--source--__codelineno-0-338"></a><span class="sd">    Returns:</span>
+</span><span id="filtrage.trouver_bord_bas--source--__span-0-339"><a id="filtrage.trouver_bord_bas--source--__codelineno-0-339" name="filtrage.trouver_bord_bas--source--__codelineno-0-339"></a><span class="sd">        tuple: (y, contraste) position du bord (px) et profondeur du creux,</span>
+</span><span id="filtrage.trouver_bord_bas--source--__span-0-340"><a id="filtrage.trouver_bord_bas--source--__codelineno-0-340" name="filtrage.trouver_bord_bas--source--__codelineno-0-340"></a><span class="sd">            (nan, 0) si la zone sort de l'image.</span>
+</span><span id="filtrage.trouver_bord_bas--source--__span-0-341"><a id="filtrage.trouver_bord_bas--source--__codelineno-0-341" name="filtrage.trouver_bord_bas--source--__codelineno-0-341"></a><span class="sd">    """</span>
+</span><span id="filtrage.trouver_bord_bas--source--__span-0-342"><a id="filtrage.trouver_bord_bas--source--__codelineno-0-342" name="filtrage.trouver_bord_bas--source--__codelineno-0-342"></a>    <span class="n">debut</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">y_haut</span> <span class="o">+</span> <span class="p">(</span><span class="n">DIAMETRE_ATTENDU_UM</span> <span class="o">-</span> <span class="n">TOLERANCE_UM</span><span class="p">)</span> <span class="o">/</span> <span class="n">UM_PAR_PIXEL</span><span class="p">)</span>
+</span><span id="filtrage.trouver_bord_bas--source--__span-0-343"><a id="filtrage.trouver_bord_bas--source--__codelineno-0-343" name="filtrage.trouver_bord_bas--source--__codelineno-0-343"></a>    <span class="n">fin</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">y_haut</span> <span class="o">+</span> <span class="p">(</span><span class="n">DIAMETRE_ATTENDU_UM</span> <span class="o">+</span> <span class="n">TOLERANCE_UM</span><span class="p">)</span> <span class="o">/</span> <span class="n">UM_PAR_PIXEL</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span>
+</span><span id="filtrage.trouver_bord_bas--source--__span-0-344"><a id="filtrage.trouver_bord_bas--source--__codelineno-0-344" name="filtrage.trouver_bord_bas--source--__codelineno-0-344"></a>    <span class="k">return</span> <span class="n">chercher_creux</span><span class="p">(</span><span class="n">I</span><span class="p">,</span> <span class="n">debut</span><span class="p">,</span> <span class="n">fin</span><span class="p">,</span> <span class="n">y_precedent</span><span class="p">,</span> <span class="n">FENETRE_SUIVI_BAS</span><span class="p">)</span>
+</span></code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="filtrage.trouver_coeur" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">trouver_coeur</span>
+
+
+<a href="#filtrage.trouver_coeur" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">trouver_coeur</span><span class="p">(</span><span class="n">I</span><span class="p">,</span> <span class="n">y_haut</span><span class="p">,</span> <span class="n">y_precedents</span><span class="o">=</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">))</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Les deux lignes du cœur : un creux de chaque côté du centre de la fibre,
+entre COEUR_ZONE_UM[0] et COEUR_ZONE_UM[1] µm du centre.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>I</code>
+            </td>
+            <td>
+                  <code><span title="numpy.ndarray">ndarray</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Profil filtré.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>y_haut</code>
+            </td>
+            <td>
+                  <code><span title="float">float</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Position du bord haut (px).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>y_precedents</code>
+            </td>
+            <td>
+                  <code><span title="tuple">tuple</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Positions des deux lignes sur l'image d'avant (px).</p>
+              </div>
+            </td>
+            <td>
+                  <code>(None, None)</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="list">list</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>[(y1, c1), (y2, c2)] ligne du haut puis ligne du bas, position (px) et contraste.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>filtrage\filtrage.py</code></summary>
+              <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#filtrage.trouver_coeur--source--__codelineno-0-347">347</a></span>
+<span class="normal"><a href="#filtrage.trouver_coeur--source--__codelineno-0-348">348</a></span>
+<span class="normal"><a href="#filtrage.trouver_coeur--source--__codelineno-0-349">349</a></span>
+<span class="normal"><a href="#filtrage.trouver_coeur--source--__codelineno-0-350">350</a></span>
+<span class="normal"><a href="#filtrage.trouver_coeur--source--__codelineno-0-351">351</a></span>
+<span class="normal"><a href="#filtrage.trouver_coeur--source--__codelineno-0-352">352</a></span>
+<span class="normal"><a href="#filtrage.trouver_coeur--source--__codelineno-0-353">353</a></span>
+<span class="normal"><a href="#filtrage.trouver_coeur--source--__codelineno-0-354">354</a></span>
+<span class="normal"><a href="#filtrage.trouver_coeur--source--__codelineno-0-355">355</a></span>
+<span class="normal"><a href="#filtrage.trouver_coeur--source--__codelineno-0-356">356</a></span>
+<span class="normal"><a href="#filtrage.trouver_coeur--source--__codelineno-0-357">357</a></span>
+<span class="normal"><a href="#filtrage.trouver_coeur--source--__codelineno-0-358">358</a></span>
+<span class="normal"><a href="#filtrage.trouver_coeur--source--__codelineno-0-359">359</a></span>
+<span class="normal"><a href="#filtrage.trouver_coeur--source--__codelineno-0-360">360</a></span>
+<span class="normal"><a href="#filtrage.trouver_coeur--source--__codelineno-0-361">361</a></span>
+<span class="normal"><a href="#filtrage.trouver_coeur--source--__codelineno-0-362">362</a></span>
+<span class="normal"><a href="#filtrage.trouver_coeur--source--__codelineno-0-363">363</a></span>
+<span class="normal"><a href="#filtrage.trouver_coeur--source--__codelineno-0-364">364</a></span>
+<span class="normal"><a href="#filtrage.trouver_coeur--source--__codelineno-0-365">365</a></span>
+<span class="normal"><a href="#filtrage.trouver_coeur--source--__codelineno-0-366">366</a></span>
+<span class="normal"><a href="#filtrage.trouver_coeur--source--__codelineno-0-367">367</a></span></pre></div></td><td class="code"><div><pre><span></span><code><span id="filtrage.trouver_coeur--source--__span-0-347"><a id="filtrage.trouver_coeur--source--__codelineno-0-347" name="filtrage.trouver_coeur--source--__codelineno-0-347"></a><span class="k">def</span><span class="w"> </span><span class="nf">trouver_coeur</span><span class="p">(</span><span class="n">I</span><span class="p">,</span> <span class="n">y_haut</span><span class="p">,</span> <span class="n">y_precedents</span><span class="o">=</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">)):</span>
+</span><span id="filtrage.trouver_coeur--source--__span-0-348"><a id="filtrage.trouver_coeur--source--__codelineno-0-348" name="filtrage.trouver_coeur--source--__codelineno-0-348"></a><span class="w">    </span><span class="sd">"""</span>
+</span><span id="filtrage.trouver_coeur--source--__span-0-349"><a id="filtrage.trouver_coeur--source--__codelineno-0-349" name="filtrage.trouver_coeur--source--__codelineno-0-349"></a><span class="sd">    Les deux lignes du cœur : un creux de chaque côté du centre de la fibre,</span>
+</span><span id="filtrage.trouver_coeur--source--__span-0-350"><a id="filtrage.trouver_coeur--source--__codelineno-0-350" name="filtrage.trouver_coeur--source--__codelineno-0-350"></a><span class="sd">    entre COEUR_ZONE_UM[0] et COEUR_ZONE_UM[1] µm du centre.</span>
+</span><span id="filtrage.trouver_coeur--source--__span-0-351"><a id="filtrage.trouver_coeur--source--__codelineno-0-351" name="filtrage.trouver_coeur--source--__codelineno-0-351"></a>
+</span><span id="filtrage.trouver_coeur--source--__span-0-352"><a id="filtrage.trouver_coeur--source--__codelineno-0-352" name="filtrage.trouver_coeur--source--__codelineno-0-352"></a><span class="sd">    Args:</span>
+</span><span id="filtrage.trouver_coeur--source--__span-0-353"><a id="filtrage.trouver_coeur--source--__codelineno-0-353" name="filtrage.trouver_coeur--source--__codelineno-0-353"></a><span class="sd">        I (numpy.ndarray): Profil filtré.</span>
+</span><span id="filtrage.trouver_coeur--source--__span-0-354"><a id="filtrage.trouver_coeur--source--__codelineno-0-354" name="filtrage.trouver_coeur--source--__codelineno-0-354"></a><span class="sd">        y_haut (float): Position du bord haut (px).</span>
+</span><span id="filtrage.trouver_coeur--source--__span-0-355"><a id="filtrage.trouver_coeur--source--__codelineno-0-355" name="filtrage.trouver_coeur--source--__codelineno-0-355"></a><span class="sd">        y_precedents (tuple, optional): Positions des deux lignes sur l'image d'avant (px).</span>
+</span><span id="filtrage.trouver_coeur--source--__span-0-356"><a id="filtrage.trouver_coeur--source--__codelineno-0-356" name="filtrage.trouver_coeur--source--__codelineno-0-356"></a>
+</span><span id="filtrage.trouver_coeur--source--__span-0-357"><a id="filtrage.trouver_coeur--source--__codelineno-0-357" name="filtrage.trouver_coeur--source--__codelineno-0-357"></a><span class="sd">    Returns:</span>
+</span><span id="filtrage.trouver_coeur--source--__span-0-358"><a id="filtrage.trouver_coeur--source--__codelineno-0-358" name="filtrage.trouver_coeur--source--__codelineno-0-358"></a><span class="sd">        list: [(y1, c1), (y2, c2)] ligne du haut puis ligne du bas, position (px) et contraste.</span>
+</span><span id="filtrage.trouver_coeur--source--__span-0-359"><a id="filtrage.trouver_coeur--source--__codelineno-0-359" name="filtrage.trouver_coeur--source--__codelineno-0-359"></a><span class="sd">    """</span>
+</span><span id="filtrage.trouver_coeur--source--__span-0-360"><a id="filtrage.trouver_coeur--source--__codelineno-0-360" name="filtrage.trouver_coeur--source--__codelineno-0-360"></a>    <span class="n">centre</span> <span class="o">=</span> <span class="n">y_haut</span> <span class="o">+</span> <span class="n">DIAMETRE_ATTENDU_UM</span> <span class="o">/</span> <span class="mi">2</span> <span class="o">/</span> <span class="n">UM_PAR_PIXEL</span>
+</span><span id="filtrage.trouver_coeur--source--__span-0-361"><a id="filtrage.trouver_coeur--source--__codelineno-0-361" name="filtrage.trouver_coeur--source--__codelineno-0-361"></a>    <span class="n">pres</span> <span class="o">=</span> <span class="n">COEUR_ZONE_UM</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">/</span> <span class="n">UM_PAR_PIXEL</span>
+</span><span id="filtrage.trouver_coeur--source--__span-0-362"><a id="filtrage.trouver_coeur--source--__codelineno-0-362" name="filtrage.trouver_coeur--source--__codelineno-0-362"></a>    <span class="n">loin</span> <span class="o">=</span> <span class="n">COEUR_ZONE_UM</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">/</span> <span class="n">UM_PAR_PIXEL</span>
+</span><span id="filtrage.trouver_coeur--source--__span-0-363"><a id="filtrage.trouver_coeur--source--__codelineno-0-363" name="filtrage.trouver_coeur--source--__codelineno-0-363"></a>    <span class="n">ligne1</span> <span class="o">=</span> <span class="n">chercher_creux</span><span class="p">(</span><span class="n">I</span><span class="p">,</span> <span class="nb">int</span><span class="p">(</span><span class="n">centre</span> <span class="o">-</span> <span class="n">loin</span><span class="p">),</span> <span class="nb">int</span><span class="p">(</span><span class="n">centre</span> <span class="o">-</span> <span class="n">pres</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span>
+</span><span id="filtrage.trouver_coeur--source--__span-0-364"><a id="filtrage.trouver_coeur--source--__codelineno-0-364" name="filtrage.trouver_coeur--source--__codelineno-0-364"></a>                            <span class="n">y_precedents</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">FENETRE_SUIVI_COEUR</span><span class="p">)</span>
+</span><span id="filtrage.trouver_coeur--source--__span-0-365"><a id="filtrage.trouver_coeur--source--__codelineno-0-365" name="filtrage.trouver_coeur--source--__codelineno-0-365"></a>    <span class="n">ligne2</span> <span class="o">=</span> <span class="n">chercher_creux</span><span class="p">(</span><span class="n">I</span><span class="p">,</span> <span class="nb">int</span><span class="p">(</span><span class="n">centre</span> <span class="o">+</span> <span class="n">pres</span><span class="p">),</span> <span class="nb">int</span><span class="p">(</span><span class="n">centre</span> <span class="o">+</span> <span class="n">loin</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span>
+</span><span id="filtrage.trouver_coeur--source--__span-0-366"><a id="filtrage.trouver_coeur--source--__codelineno-0-366" name="filtrage.trouver_coeur--source--__codelineno-0-366"></a>                            <span class="n">y_precedents</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="n">FENETRE_SUIVI_COEUR</span><span class="p">)</span>
+</span><span id="filtrage.trouver_coeur--source--__span-0-367"><a id="filtrage.trouver_coeur--source--__codelineno-0-367" name="filtrage.trouver_coeur--source--__codelineno-0-367"></a>    <span class="k">return</span> <span class="p">[</span><span class="n">ligne1</span><span class="p">,</span> <span class="n">ligne2</span><span class="p">]</span>
+</span></code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="filtrage.mesurer_image" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">mesurer_image</span>
+
+
+<a href="#filtrage.mesurer_image" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">mesurer_image</span><span class="p">(</span><span class="n">img</span><span class="p">,</span> <span class="n">suivi</span><span class="p">,</span> <span class="n">t</span><span class="p">)</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Mesure complète sur une image : DoG, profil corrigé, bords et cœur. Met aussi le suivi à jour.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>img</code>
+            </td>
+            <td>
+                  <code><span title="numpy.ndarray">ndarray</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Image en niveaux de gris.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>suivi</code>
+            </td>
+            <td>
+                  <code><span title="filtrage.Suivi">Suivi</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>État du suivi.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>t</code>
+            </td>
+            <td>
+                  <code><span title="float">float</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Temps de l'image (s).</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="tuple">tuple</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>(mesure, I) le résultat (Mesure) et le profil corrigé.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>filtrage\filtrage.py</code></summary>
+              <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-468">468</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-469">469</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-470">470</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-471">471</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-472">472</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-473">473</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-474">474</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-475">475</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-476">476</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-477">477</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-478">478</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-479">479</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-480">480</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-481">481</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-482">482</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-483">483</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-484">484</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-485">485</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-486">486</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-487">487</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-488">488</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-489">489</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-490">490</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-491">491</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-492">492</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-493">493</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-494">494</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-495">495</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-496">496</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-497">497</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-498">498</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-499">499</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-500">500</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-501">501</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-502">502</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-503">503</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-504">504</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-505">505</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-506">506</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-507">507</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-508">508</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-509">509</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-510">510</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-511">511</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-512">512</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-513">513</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-514">514</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-515">515</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-516">516</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-517">517</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-518">518</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-519">519</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-520">520</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-521">521</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-522">522</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-523">523</a></span>
+<span class="normal"><a href="#filtrage.mesurer_image--source--__codelineno-0-524">524</a></span></pre></div></td><td class="code"><div><pre><span></span><code><span id="filtrage.mesurer_image--source--__span-0-468"><a id="filtrage.mesurer_image--source--__codelineno-0-468" name="filtrage.mesurer_image--source--__codelineno-0-468"></a><span class="k">def</span><span class="w"> </span><span class="nf">mesurer_image</span><span class="p">(</span><span class="n">img</span><span class="p">,</span> <span class="n">suivi</span><span class="p">,</span> <span class="n">t</span><span class="p">):</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-469"><a id="filtrage.mesurer_image--source--__codelineno-0-469" name="filtrage.mesurer_image--source--__codelineno-0-469"></a><span class="w">    </span><span class="sd">"""</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-470"><a id="filtrage.mesurer_image--source--__codelineno-0-470" name="filtrage.mesurer_image--source--__codelineno-0-470"></a><span class="sd">    Mesure complète sur une image : DoG, profil corrigé, bords et cœur. Met aussi le suivi à jour.</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-471"><a id="filtrage.mesurer_image--source--__codelineno-0-471" name="filtrage.mesurer_image--source--__codelineno-0-471"></a>
+</span><span id="filtrage.mesurer_image--source--__span-0-472"><a id="filtrage.mesurer_image--source--__codelineno-0-472" name="filtrage.mesurer_image--source--__codelineno-0-472"></a><span class="sd">    Args:</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-473"><a id="filtrage.mesurer_image--source--__codelineno-0-473" name="filtrage.mesurer_image--source--__codelineno-0-473"></a><span class="sd">        img (numpy.ndarray): Image en niveaux de gris.</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-474"><a id="filtrage.mesurer_image--source--__codelineno-0-474" name="filtrage.mesurer_image--source--__codelineno-0-474"></a><span class="sd">        suivi (Suivi): État du suivi.</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-475"><a id="filtrage.mesurer_image--source--__codelineno-0-475" name="filtrage.mesurer_image--source--__codelineno-0-475"></a><span class="sd">        t (float): Temps de l'image (s).</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-476"><a id="filtrage.mesurer_image--source--__codelineno-0-476" name="filtrage.mesurer_image--source--__codelineno-0-476"></a>
+</span><span id="filtrage.mesurer_image--source--__span-0-477"><a id="filtrage.mesurer_image--source--__codelineno-0-477" name="filtrage.mesurer_image--source--__codelineno-0-477"></a><span class="sd">    Returns:</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-478"><a id="filtrage.mesurer_image--source--__codelineno-0-478" name="filtrage.mesurer_image--source--__codelineno-0-478"></a><span class="sd">        tuple: (mesure, I) le résultat (Mesure) et le profil corrigé.</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-479"><a id="filtrage.mesurer_image--source--__codelineno-0-479" name="filtrage.mesurer_image--source--__codelineno-0-479"></a><span class="sd">    """</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-480"><a id="filtrage.mesurer_image--source--__codelineno-0-480" name="filtrage.mesurer_image--source--__codelineno-0-480"></a>    <span class="n">img</span> <span class="o">=</span> <span class="n">img</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>        <span class="c1"># en float sinon les valeurs négatives du DoG sont perdues</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-481"><a id="filtrage.mesurer_image--source--__codelineno-0-481" name="filtrage.mesurer_image--source--__codelineno-0-481"></a>    <span class="n">flou</span> <span class="o">=</span> <span class="n">cv2</span><span class="o">.</span><span class="n">GaussianBlur</span><span class="p">(</span><span class="n">img</span><span class="p">,</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span> <span class="n">SIGMA1</span><span class="p">)</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-482"><a id="filtrage.mesurer_image--source--__codelineno-0-482" name="filtrage.mesurer_image--source--__codelineno-0-482"></a>    <span class="n">dog</span> <span class="o">=</span> <span class="n">flou</span> <span class="o">-</span> <span class="n">cv2</span><span class="o">.</span><span class="n">GaussianBlur</span><span class="p">(</span><span class="n">img</span><span class="p">,</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span> <span class="n">SIGMA2</span><span class="p">)</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-483"><a id="filtrage.mesurer_image--source--__codelineno-0-483" name="filtrage.mesurer_image--source--__codelineno-0-483"></a>    <span class="n">B_dog</span><span class="p">,</span> <span class="n">xc</span> <span class="o">=</span> <span class="n">profils_par_bande</span><span class="p">(</span><span class="n">dog</span><span class="p">)</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-484"><a id="filtrage.mesurer_image--source--__codelineno-0-484" name="filtrage.mesurer_image--source--__codelineno-0-484"></a>
+</span><span id="filtrage.mesurer_image--source--__span-0-485"><a id="filtrage.mesurer_image--source--__codelineno-0-485" name="filtrage.mesurer_image--source--__codelineno-0-485"></a>    <span class="k">if</span> <span class="n">ASPECT_BORDS</span> <span class="o">==</span> <span class="s2">"marches"</span><span class="p">:</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-486"><a id="filtrage.mesurer_image--source--__codelineno-0-486" name="filtrage.mesurer_image--source--__codelineno-0-486"></a>        <span class="c1"># Moins la dérivée verticale : la marche clair -&gt; sombre du bord haut devient un pic (maximum)</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-487"><a id="filtrage.mesurer_image--source--__codelineno-0-487" name="filtrage.mesurer_image--source--__codelineno-0-487"></a>        <span class="c1"># et la marche sombre -&gt; clair du bord bas un creux (minimum). La suite est donc la même</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-488"><a id="filtrage.mesurer_image--source--__codelineno-0-488" name="filtrage.mesurer_image--source--__codelineno-0-488"></a>        <span class="c1"># qu'en "lignes". Dérivée des profils de bandes (moyenne et dérivée commutent) : 16 profils</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-489"><a id="filtrage.mesurer_image--source--__codelineno-0-489" name="filtrage.mesurer_image--source--__codelineno-0-489"></a>        <span class="c1"># au lieu de toute l'image.</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-490"><a id="filtrage.mesurer_image--source--__codelineno-0-490" name="filtrage.mesurer_image--source--__codelineno-0-490"></a>        <span class="n">B_bords</span> <span class="o">=</span> <span class="o">-</span><span class="n">np</span><span class="o">.</span><span class="n">gradient</span><span class="p">(</span><span class="n">profils_par_bande</span><span class="p">(</span><span class="n">flou</span><span class="p">)[</span><span class="mi">0</span><span class="p">],</span> <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-491"><a id="filtrage.mesurer_image--source--__codelineno-0-491" name="filtrage.mesurer_image--source--__codelineno-0-491"></a>    <span class="k">else</span><span class="p">:</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-492"><a id="filtrage.mesurer_image--source--__codelineno-0-492" name="filtrage.mesurer_image--source--__codelineno-0-492"></a>        <span class="n">B_bords</span> <span class="o">=</span> <span class="n">B_dog</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-493"><a id="filtrage.mesurer_image--source--__codelineno-0-493" name="filtrage.mesurer_image--source--__codelineno-0-493"></a>
+</span><span id="filtrage.mesurer_image--source--__span-0-494"><a id="filtrage.mesurer_image--source--__codelineno-0-494" name="filtrage.mesurer_image--source--__codelineno-0-494"></a>    <span class="n">pente</span> <span class="o">=</span> <span class="n">estimer_pente</span><span class="p">(</span><span class="n">B_bords</span><span class="p">,</span> <span class="n">xc</span><span class="p">,</span> <span class="n">suivi</span><span class="p">)</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-495"><a id="filtrage.mesurer_image--source--__codelineno-0-495" name="filtrage.mesurer_image--source--__codelineno-0-495"></a>    <span class="n">I</span> <span class="o">=</span> <span class="n">profil_recale</span><span class="p">(</span><span class="n">B_bords</span><span class="p">,</span> <span class="n">xc</span><span class="p">,</span> <span class="n">pente</span><span class="p">)</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-496"><a id="filtrage.mesurer_image--source--__codelineno-0-496" name="filtrage.mesurer_image--source--__codelineno-0-496"></a>    <span class="n">I_coeur</span> <span class="o">=</span> <span class="n">profil_recale</span><span class="p">(</span><span class="n">B_dog</span><span class="p">,</span> <span class="n">xc</span><span class="p">,</span> <span class="n">pente</span><span class="p">)</span> <span class="k">if</span> <span class="n">B_bords</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">B_dog</span> <span class="k">else</span> <span class="n">I</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-497"><a id="filtrage.mesurer_image--source--__codelineno-0-497" name="filtrage.mesurer_image--source--__codelineno-0-497"></a>
+</span><span id="filtrage.mesurer_image--source--__span-0-498"><a id="filtrage.mesurer_image--source--__codelineno-0-498" name="filtrage.mesurer_image--source--__codelineno-0-498"></a>    <span class="n">y_haut</span><span class="p">,</span> <span class="n">c_haut</span> <span class="o">=</span> <span class="n">trouver_bord_haut</span><span class="p">(</span><span class="n">I</span><span class="p">,</span> <span class="n">suivi</span><span class="o">.</span><span class="n">y_haut</span><span class="p">)</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-499"><a id="filtrage.mesurer_image--source--__codelineno-0-499" name="filtrage.mesurer_image--source--__codelineno-0-499"></a>    <span class="n">y_bas</span><span class="p">,</span> <span class="n">c_bas</span> <span class="o">=</span> <span class="n">trouver_bord_bas</span><span class="p">(</span><span class="n">I</span><span class="p">,</span> <span class="n">y_haut</span><span class="p">,</span> <span class="n">suivi</span><span class="o">.</span><span class="n">y_bas</span><span class="p">)</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-500"><a id="filtrage.mesurer_image--source--__codelineno-0-500" name="filtrage.mesurer_image--source--__codelineno-0-500"></a>    <span class="p">(</span><span class="n">y_c1</span><span class="p">,</span> <span class="n">c_c1</span><span class="p">),</span> <span class="p">(</span><span class="n">y_c2</span><span class="p">,</span> <span class="n">c_c2</span><span class="p">)</span> <span class="o">=</span> <span class="n">trouver_coeur</span><span class="p">(</span><span class="n">I_coeur</span><span class="p">,</span> <span class="n">y_haut</span><span class="p">,</span> <span class="n">suivi</span><span class="o">.</span><span class="n">y_coeur</span><span class="p">)</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-501"><a id="filtrage.mesurer_image--source--__codelineno-0-501" name="filtrage.mesurer_image--source--__codelineno-0-501"></a>    <span class="n">c_coeur</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">c_c1</span><span class="p">,</span> <span class="n">c_c2</span><span class="p">)</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-502"><a id="filtrage.mesurer_image--source--__codelineno-0-502" name="filtrage.mesurer_image--source--__codelineno-0-502"></a>
+</span><span id="filtrage.mesurer_image--source--__span-0-503"><a id="filtrage.mesurer_image--source--__codelineno-0-503" name="filtrage.mesurer_image--source--__codelineno-0-503"></a>    <span class="n">haut_ok</span> <span class="o">=</span> <span class="n">c_haut</span> <span class="o">&gt;=</span> <span class="n">SEUIL_HAUT</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-504"><a id="filtrage.mesurer_image--source--__codelineno-0-504" name="filtrage.mesurer_image--source--__codelineno-0-504"></a>    <span class="n">mesure</span> <span class="o">=</span> <span class="n">Mesure</span><span class="p">(</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-505"><a id="filtrage.mesurer_image--source--__codelineno-0-505" name="filtrage.mesurer_image--source--__codelineno-0-505"></a>        <span class="n">t</span><span class="o">=</span><span class="n">t</span><span class="p">,</span> <span class="n">pente</span><span class="o">=</span><span class="n">pente</span><span class="p">,</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-506"><a id="filtrage.mesurer_image--source--__codelineno-0-506" name="filtrage.mesurer_image--source--__codelineno-0-506"></a>        <span class="n">y_haut</span><span class="o">=</span><span class="n">y_haut</span><span class="p">,</span> <span class="n">c_haut</span><span class="o">=</span><span class="n">c_haut</span><span class="p">,</span> <span class="n">haut_ok</span><span class="o">=</span><span class="n">haut_ok</span><span class="p">,</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-507"><a id="filtrage.mesurer_image--source--__codelineno-0-507" name="filtrage.mesurer_image--source--__codelineno-0-507"></a>        <span class="n">y_bas</span><span class="o">=</span><span class="n">y_bas</span><span class="p">,</span> <span class="n">c_bas</span><span class="o">=</span><span class="n">c_bas</span><span class="p">,</span> <span class="n">bas_ok</span><span class="o">=</span><span class="n">haut_ok</span> <span class="ow">and</span> <span class="n">c_bas</span> <span class="o">&gt;=</span> <span class="n">SEUIL_BAS</span><span class="p">,</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-508"><a id="filtrage.mesurer_image--source--__codelineno-0-508" name="filtrage.mesurer_image--source--__codelineno-0-508"></a>        <span class="n">y_coeur</span><span class="o">=</span><span class="p">(</span><span class="n">y_c1</span><span class="p">,</span> <span class="n">y_c2</span><span class="p">),</span> <span class="n">c_coeur</span><span class="o">=</span><span class="n">c_coeur</span><span class="p">,</span> <span class="n">coeur_ok</span><span class="o">=</span><span class="n">haut_ok</span> <span class="ow">and</span> <span class="n">c_coeur</span> <span class="o">&gt;=</span> <span class="n">SEUIL_COEUR</span><span class="p">,</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-509"><a id="filtrage.mesurer_image--source--__codelineno-0-509" name="filtrage.mesurer_image--source--__codelineno-0-509"></a>    <span class="p">)</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-510"><a id="filtrage.mesurer_image--source--__codelineno-0-510" name="filtrage.mesurer_image--source--__codelineno-0-510"></a>
+</span><span id="filtrage.mesurer_image--source--__span-0-511"><a id="filtrage.mesurer_image--source--__codelineno-0-511" name="filtrage.mesurer_image--source--__codelineno-0-511"></a>    <span class="c1"># si on perd une ligne, on la recherche partout à l'image suivante.</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-512"><a id="filtrage.mesurer_image--source--__codelineno-0-512" name="filtrage.mesurer_image--source--__codelineno-0-512"></a>    <span class="c1"># Le bord haut garde sa dernière position fiable quelques images (une image ratée ne fait pas</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-513"><a id="filtrage.mesurer_image--source--__codelineno-0-513" name="filtrage.mesurer_image--source--__codelineno-0-513"></a>    <span class="c1"># tout perdre), puis il est recherché partout : sinon, si la fibre a sauté de plus que</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-514"><a id="filtrage.mesurer_image--source--__codelineno-0-514" name="filtrage.mesurer_image--source--__codelineno-0-514"></a>    <span class="c1"># FENETRE_SUIVI_HAUT (déplacement de la platine), on la chercherait au mauvais endroit pour toujours.</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-515"><a id="filtrage.mesurer_image--source--__codelineno-0-515" name="filtrage.mesurer_image--source--__codelineno-0-515"></a>    <span class="k">if</span> <span class="n">mesure</span><span class="o">.</span><span class="n">haut_ok</span><span class="p">:</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-516"><a id="filtrage.mesurer_image--source--__codelineno-0-516" name="filtrage.mesurer_image--source--__codelineno-0-516"></a>        <span class="n">suivi</span><span class="o">.</span><span class="n">y_haut</span> <span class="o">=</span> <span class="n">y_haut</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-517"><a id="filtrage.mesurer_image--source--__codelineno-0-517" name="filtrage.mesurer_image--source--__codelineno-0-517"></a>        <span class="n">suivi</span><span class="o">.</span><span class="n">echecs_haut</span> <span class="o">=</span> <span class="mi">0</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-518"><a id="filtrage.mesurer_image--source--__codelineno-0-518" name="filtrage.mesurer_image--source--__codelineno-0-518"></a>    <span class="k">else</span><span class="p">:</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-519"><a id="filtrage.mesurer_image--source--__codelineno-0-519" name="filtrage.mesurer_image--source--__codelineno-0-519"></a>        <span class="n">suivi</span><span class="o">.</span><span class="n">echecs_haut</span> <span class="o">+=</span> <span class="mi">1</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-520"><a id="filtrage.mesurer_image--source--__codelineno-0-520" name="filtrage.mesurer_image--source--__codelineno-0-520"></a>        <span class="k">if</span> <span class="n">suivi</span><span class="o">.</span><span class="n">echecs_haut</span> <span class="o">&gt;=</span> <span class="n">ECHECS_AVANT_RECHERCHE</span><span class="p">:</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-521"><a id="filtrage.mesurer_image--source--__codelineno-0-521" name="filtrage.mesurer_image--source--__codelineno-0-521"></a>            <span class="n">suivi</span><span class="o">.</span><span class="n">y_haut</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-522"><a id="filtrage.mesurer_image--source--__codelineno-0-522" name="filtrage.mesurer_image--source--__codelineno-0-522"></a>    <span class="n">suivi</span><span class="o">.</span><span class="n">y_bas</span> <span class="o">=</span> <span class="n">y_bas</span> <span class="k">if</span> <span class="n">mesure</span><span class="o">.</span><span class="n">bas_ok</span> <span class="k">else</span> <span class="kc">None</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-523"><a id="filtrage.mesurer_image--source--__codelineno-0-523" name="filtrage.mesurer_image--source--__codelineno-0-523"></a>    <span class="n">suivi</span><span class="o">.</span><span class="n">y_coeur</span> <span class="o">=</span> <span class="p">(</span><span class="n">y_c1</span><span class="p">,</span> <span class="n">y_c2</span><span class="p">)</span> <span class="k">if</span> <span class="n">mesure</span><span class="o">.</span><span class="n">coeur_ok</span> <span class="k">else</span> <span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+</span><span id="filtrage.mesurer_image--source--__span-0-524"><a id="filtrage.mesurer_image--source--__codelineno-0-524" name="filtrage.mesurer_image--source--__codelineno-0-524"></a>    <span class="k">return</span> <span class="n">mesure</span><span class="p">,</span> <span class="n">I</span>
+</span></code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="filtrage.main" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">main</span>
+
+
+<a href="#filtrage.main" class="headerlink" title="Permanent link">&para;</a></h2>
+<div class="language-python doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">main</span><span class="p">()</span>
+</span></code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Ouvre la source, mesure chaque image en direct (q pour arrêter), puis affiche le résumé,
+enregistre positions.csv et trace les graphiques.</p>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="RuntimeError">RuntimeError</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Si la source ne donne aucune image.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>filtrage\filtrage.py</code></summary>
+              <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#filtrage.main--source--__codelineno-0-738">738</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-739">739</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-740">740</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-741">741</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-742">742</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-743">743</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-744">744</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-745">745</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-746">746</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-747">747</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-748">748</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-749">749</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-750">750</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-751">751</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-752">752</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-753">753</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-754">754</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-755">755</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-756">756</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-757">757</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-758">758</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-759">759</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-760">760</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-761">761</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-762">762</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-763">763</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-764">764</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-765">765</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-766">766</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-767">767</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-768">768</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-769">769</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-770">770</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-771">771</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-772">772</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-773">773</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-774">774</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-775">775</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-776">776</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-777">777</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-778">778</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-779">779</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-780">780</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-781">781</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-782">782</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-783">783</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-784">784</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-785">785</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-786">786</a></span>
+<span class="normal"><a href="#filtrage.main--source--__codelineno-0-787">787</a></span></pre></div></td><td class="code"><div><pre><span></span><code><span id="filtrage.main--source--__span-0-738"><a id="filtrage.main--source--__codelineno-0-738" name="filtrage.main--source--__codelineno-0-738"></a><span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">():</span>
+</span><span id="filtrage.main--source--__span-0-739"><a id="filtrage.main--source--__codelineno-0-739" name="filtrage.main--source--__codelineno-0-739"></a><span class="w">    </span><span class="sd">"""</span>
+</span><span id="filtrage.main--source--__span-0-740"><a id="filtrage.main--source--__codelineno-0-740" name="filtrage.main--source--__codelineno-0-740"></a><span class="sd">    Ouvre la source, mesure chaque image en direct (q pour arrêter), puis affiche le résumé,</span>
+</span><span id="filtrage.main--source--__span-0-741"><a id="filtrage.main--source--__codelineno-0-741" name="filtrage.main--source--__codelineno-0-741"></a><span class="sd">    enregistre positions.csv et trace les graphiques.</span>
+</span><span id="filtrage.main--source--__span-0-742"><a id="filtrage.main--source--__codelineno-0-742" name="filtrage.main--source--__codelineno-0-742"></a>
+</span><span id="filtrage.main--source--__span-0-743"><a id="filtrage.main--source--__codelineno-0-743" name="filtrage.main--source--__codelineno-0-743"></a><span class="sd">    Raises:</span>
+</span><span id="filtrage.main--source--__span-0-744"><a id="filtrage.main--source--__codelineno-0-744" name="filtrage.main--source--__codelineno-0-744"></a><span class="sd">        RuntimeError: Si la source ne donne aucune image.</span>
+</span><span id="filtrage.main--source--__span-0-745"><a id="filtrage.main--source--__codelineno-0-745" name="filtrage.main--source--__codelineno-0-745"></a><span class="sd">    """</span>
+</span><span id="filtrage.main--source--__span-0-746"><a id="filtrage.main--source--__codelineno-0-746" name="filtrage.main--source--__codelineno-0-746"></a>    <span class="n">source</span> <span class="o">=</span> <span class="n">ouvrir_source</span><span class="p">(</span><span class="n">VIDEO</span><span class="p">)</span>
+</span><span id="filtrage.main--source--__span-0-747"><a id="filtrage.main--source--__codelineno-0-747" name="filtrage.main--source--__codelineno-0-747"></a>    <span class="n">est_video</span> <span class="o">=</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="n">LecteurVideo</span><span class="p">)</span>
+</span><span id="filtrage.main--source--__span-0-748"><a id="filtrage.main--source--__codelineno-0-748" name="filtrage.main--source--__codelineno-0-748"></a>    <span class="n">attente_ms</span> <span class="o">=</span> <span class="n">source</span><span class="o">.</span><span class="n">attente_ms</span> <span class="k">if</span> <span class="n">est_video</span> <span class="k">else</span> <span class="mi">1</span>
+</span><span id="filtrage.main--source--__span-0-749"><a id="filtrage.main--source--__codelineno-0-749" name="filtrage.main--source--__codelineno-0-749"></a>    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Échelle : </span><span class="si">{</span><span class="n">UM_PAR_PIXEL</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2"> µm par pixel "</span>
+</span><span id="filtrage.main--source--__span-0-750"><a id="filtrage.main--source--__codelineno-0-750" name="filtrage.main--source--__codelineno-0-750"></a>          <span class="sa">f</span><span class="s2">"(pixel </span><span class="si">{</span><span class="n">TAILLE_PIXEL_CAPTEUR_UM</span><span class="si">}</span><span class="s2"> µm / grossissement x</span><span class="si">{</span><span class="n">GROSSISSEMENT</span><span class="si">}</span><span class="s2">)"</span><span class="p">)</span>
+</span><span id="filtrage.main--source--__span-0-751"><a id="filtrage.main--source--__codelineno-0-751" name="filtrage.main--source--__codelineno-0-751"></a>
+</span><span id="filtrage.main--source--__span-0-752"><a id="filtrage.main--source--__codelineno-0-752" name="filtrage.main--source--__codelineno-0-752"></a>    <span class="n">mesures</span> <span class="o">=</span> <span class="p">[]</span>
+</span><span id="filtrage.main--source--__span-0-753"><a id="filtrage.main--source--__codelineno-0-753" name="filtrage.main--source--__codelineno-0-753"></a>    <span class="k">try</span><span class="p">:</span>
+</span><span id="filtrage.main--source--__span-0-754"><a id="filtrage.main--source--__codelineno-0-754" name="filtrage.main--source--__codelineno-0-754"></a>        <span class="n">source</span><span class="o">.</span><span class="n">start</span><span class="p">()</span>
+</span><span id="filtrage.main--source--__span-0-755"><a id="filtrage.main--source--__codelineno-0-755" name="filtrage.main--source--__codelineno-0-755"></a>
+</span><span id="filtrage.main--source--__span-0-756"><a id="filtrage.main--source--__codelineno-0-756" name="filtrage.main--source--__codelineno-0-756"></a>        <span class="c1"># étape 1 : première image</span>
+</span><span id="filtrage.main--source--__span-0-757"><a id="filtrage.main--source--__codelineno-0-757" name="filtrage.main--source--__codelineno-0-757"></a>        <span class="n">img</span> <span class="o">=</span> <span class="n">source</span><span class="o">.</span><span class="n">get_image</span><span class="p">()</span>
+</span><span id="filtrage.main--source--__span-0-758"><a id="filtrage.main--source--__codelineno-0-758" name="filtrage.main--source--__codelineno-0-758"></a>        <span class="k">if</span> <span class="n">img</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="filtrage.main--source--__span-0-759"><a id="filtrage.main--source--__codelineno-0-759" name="filtrage.main--source--__codelineno-0-759"></a>            <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="s2">"La source n'a donné aucune image."</span><span class="p">)</span>
+</span><span id="filtrage.main--source--__span-0-760"><a id="filtrage.main--source--__codelineno-0-760" name="filtrage.main--source--__codelineno-0-760"></a>        <span class="n">afficher_premiere_image</span><span class="p">(</span><span class="n">img</span><span class="p">)</span>
+</span><span id="filtrage.main--source--__span-0-761"><a id="filtrage.main--source--__codelineno-0-761" name="filtrage.main--source--__codelineno-0-761"></a>        <span class="k">if</span> <span class="n">est_video</span><span class="p">:</span>
+</span><span id="filtrage.main--source--__span-0-762"><a id="filtrage.main--source--__codelineno-0-762" name="filtrage.main--source--__codelineno-0-762"></a>            <span class="n">source</span><span class="o">.</span><span class="n">revenir_au_debut</span><span class="p">()</span>   <span class="c1"># pour mesurer aussi la première image</span>
+</span><span id="filtrage.main--source--__span-0-763"><a id="filtrage.main--source--__codelineno-0-763" name="filtrage.main--source--__codelineno-0-763"></a>
+</span><span id="filtrage.main--source--__span-0-764"><a id="filtrage.main--source--__codelineno-0-764" name="filtrage.main--source--__codelineno-0-764"></a>        <span class="c1"># étapes 2 à 4 sur toutes les images</span>
+</span><span id="filtrage.main--source--__span-0-765"><a id="filtrage.main--source--__codelineno-0-765" name="filtrage.main--source--__codelineno-0-765"></a>        <span class="n">suivi</span> <span class="o">=</span> <span class="n">Suivi</span><span class="p">()</span>
+</span><span id="filtrage.main--source--__span-0-766"><a id="filtrage.main--source--__codelineno-0-766" name="filtrage.main--source--__codelineno-0-766"></a>        <span class="n">t0</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span>
+</span><span id="filtrage.main--source--__span-0-767"><a id="filtrage.main--source--__codelineno-0-767" name="filtrage.main--source--__codelineno-0-767"></a>        <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
+</span><span id="filtrage.main--source--__span-0-768"><a id="filtrage.main--source--__codelineno-0-768" name="filtrage.main--source--__codelineno-0-768"></a>            <span class="n">img</span> <span class="o">=</span> <span class="n">source</span><span class="o">.</span><span class="n">get_image</span><span class="p">()</span>
+</span><span id="filtrage.main--source--__span-0-769"><a id="filtrage.main--source--__codelineno-0-769" name="filtrage.main--source--__codelineno-0-769"></a>            <span class="k">if</span> <span class="n">img</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="filtrage.main--source--__span-0-770"><a id="filtrage.main--source--__codelineno-0-770" name="filtrage.main--source--__codelineno-0-770"></a>                <span class="k">break</span>
+</span><span id="filtrage.main--source--__span-0-771"><a id="filtrage.main--source--__codelineno-0-771" name="filtrage.main--source--__codelineno-0-771"></a>            <span class="n">t</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">mesures</span><span class="p">)</span> <span class="o">/</span> <span class="n">source</span><span class="o">.</span><span class="n">fps</span> <span class="k">if</span> <span class="n">est_video</span> <span class="k">else</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span> <span class="o">-</span> <span class="n">t0</span>
+</span><span id="filtrage.main--source--__span-0-772"><a id="filtrage.main--source--__codelineno-0-772" name="filtrage.main--source--__codelineno-0-772"></a>            <span class="n">mesure</span><span class="p">,</span> <span class="n">I</span> <span class="o">=</span> <span class="n">mesurer_image</span><span class="p">(</span><span class="n">img</span><span class="p">,</span> <span class="n">suivi</span><span class="p">,</span> <span class="n">t</span><span class="p">)</span>
+</span><span id="filtrage.main--source--__span-0-773"><a id="filtrage.main--source--__codelineno-0-773" name="filtrage.main--source--__codelineno-0-773"></a>            <span class="n">mesures</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">mesure</span><span class="p">)</span>
+</span><span id="filtrage.main--source--__span-0-774"><a id="filtrage.main--source--__codelineno-0-774" name="filtrage.main--source--__codelineno-0-774"></a>
+</span><span id="filtrage.main--source--__span-0-775"><a id="filtrage.main--source--__codelineno-0-775" name="filtrage.main--source--__codelineno-0-775"></a>            <span class="n">cv2</span><span class="o">.</span><span class="n">imshow</span><span class="p">(</span><span class="s2">"image | profil I(y)"</span><span class="p">,</span> <span class="n">dessiner_vue</span><span class="p">(</span><span class="n">img</span><span class="p">,</span> <span class="n">I</span><span class="p">,</span> <span class="n">mesure</span><span class="p">))</span>
+</span><span id="filtrage.main--source--__span-0-776"><a id="filtrage.main--source--__codelineno-0-776" name="filtrage.main--source--__codelineno-0-776"></a>            <span class="k">if</span> <span class="n">cv2</span><span class="o">.</span><span class="n">waitKey</span><span class="p">(</span><span class="n">attente_ms</span><span class="p">)</span> <span class="o">&amp;</span> <span class="mh">0xFF</span> <span class="o">==</span> <span class="nb">ord</span><span class="p">(</span><span class="s2">"q"</span><span class="p">):</span>
+</span><span id="filtrage.main--source--__span-0-777"><a id="filtrage.main--source--__codelineno-0-777" name="filtrage.main--source--__codelineno-0-777"></a>                <span class="k">break</span>
+</span><span id="filtrage.main--source--__span-0-778"><a id="filtrage.main--source--__codelineno-0-778" name="filtrage.main--source--__codelineno-0-778"></a>    <span class="k">finally</span><span class="p">:</span>
+</span><span id="filtrage.main--source--__span-0-779"><a id="filtrage.main--source--__codelineno-0-779" name="filtrage.main--source--__codelineno-0-779"></a>        <span class="c1"># on ferme toujours la source, même si le programme plante</span>
+</span><span id="filtrage.main--source--__span-0-780"><a id="filtrage.main--source--__codelineno-0-780" name="filtrage.main--source--__codelineno-0-780"></a>        <span class="n">source</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+</span><span id="filtrage.main--source--__span-0-781"><a id="filtrage.main--source--__codelineno-0-781" name="filtrage.main--source--__codelineno-0-781"></a>        <span class="n">cv2</span><span class="o">.</span><span class="n">destroyAllWindows</span><span class="p">()</span>
+</span><span id="filtrage.main--source--__span-0-782"><a id="filtrage.main--source--__codelineno-0-782" name="filtrage.main--source--__codelineno-0-782"></a>
+</span><span id="filtrage.main--source--__span-0-783"><a id="filtrage.main--source--__codelineno-0-783" name="filtrage.main--source--__codelineno-0-783"></a>    <span class="k">if</span> <span class="n">mesures</span><span class="p">:</span>
+</span><span id="filtrage.main--source--__span-0-784"><a id="filtrage.main--source--__codelineno-0-784" name="filtrage.main--source--__codelineno-0-784"></a>        <span class="n">res</span> <span class="o">=</span> <span class="n">assembler_resultats</span><span class="p">(</span><span class="n">mesures</span><span class="p">)</span>
+</span><span id="filtrage.main--source--__span-0-785"><a id="filtrage.main--source--__codelineno-0-785" name="filtrage.main--source--__codelineno-0-785"></a>        <span class="n">afficher_resume</span><span class="p">(</span><span class="n">res</span><span class="p">)</span>
+</span><span id="filtrage.main--source--__span-0-786"><a id="filtrage.main--source--__codelineno-0-786" name="filtrage.main--source--__codelineno-0-786"></a>        <span class="n">sauvegarder_csv</span><span class="p">(</span><span class="n">res</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">DOSSIER</span><span class="p">,</span> <span class="s2">"positions.csv"</span><span class="p">))</span>
+</span><span id="filtrage.main--source--__span-0-787"><a id="filtrage.main--source--__codelineno-0-787" name="filtrage.main--source--__codelineno-0-787"></a>        <span class="n">tracer_resultats</span><span class="p">(</span><span class="n">res</span><span class="p">)</span>
+</span></code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://zensical.org/" target="_blank" rel="noopener">
+      Zensical
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog" role="status" aria-atomic="true">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      
+      
+        
+        
+      <script id="__config" type="application/json">{"annotate":null,"base":"..","features":[],"redirect":null,"search":"../assets/javascripts/workers/search.c47bb847.min.js","tags":null,"translations":{"clipboard.copied":"Copié dans le presse-papier","clipboard.copy":"Copier dans le presse-papier","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 de plus sur cette page","search.result.more.other":"# de plus sur cette page","search.result.none":"Aucun document trouvé","search.result.one":"1 document trouvé","search.result.other":"# documents trouvés","search.result.placeholder":"Taper pour démarrer la recherche","search.result.term.missing":"Non trouvé","select.version":"Sélectionner la version"},"version":null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a2388154.min.js"></script>
+      
+    
+  </body>
+</html>

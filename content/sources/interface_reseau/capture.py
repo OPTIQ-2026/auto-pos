@@ -8,9 +8,11 @@ Fichiers : Vidéos/auto-pos/captures/<photo ou video>_<date>_<source>_<mode>.<jp
     source : live ou image
     mode   : profil, reseau ou brut (aucun traitement)
 
+En mode profil, chaque vidéo a un fichier .csv du même nom avec les déplacements (voir TableDeplacements).
 Si le mode change pendant un enregistrement, la vidéo continue dans un nouveau fichier.
 """
 
+import csv
 import shutil
 import threading
 import time
@@ -28,6 +30,50 @@ CODEC = "XVID"               # reste lisible si le programme est arrêté brutal
 ESPACE_MIN_MO = 300          # en dessous, on n'enregistre plus
 TRANSITION_S = 0.6           # après un changement de mode, attend que la vue soit stable
 SANS_IMAGE = ("No image loaded", "Pas d'image", "Error")
+
+
+class TableDeplacements:
+    """
+    Déplacements de la fibre pendant une vidéo (.csv, séparateur ;), une ligne par image mesurée.
+
+    Colonnes :
+        heure, t_s          heure de la mesure, temps depuis le début de la vidéo (s)
+        decalage_um         centre de la fibre - centre de l'image, positif si la fibre est trop basse
+        deplacement_um      decalage_um - première valeur fiable de la vidéo
+        fiable              1 si les deux bords sont bien détectés, 0 sinon
+        diametre_um, inclinaison_deg
+        platine_um          position de la platine (vide si elle n'est pas connectée)
+    """
+    COLONNES = ("heure", "t_s", "decalage_um", "deplacement_um", "fiable", "diametre_um", "inclinaison_deg",
+                "platine_um")
+
+    def __init__(self, chemin):
+        self.fichier = open(chemin, "w", newline="", encoding="utf-8")
+        self.table = csv.writer(self.fichier, delimiter=";")
+        self.table.writerow(self.COLONNES)
+        self.debut = time.time()
+        self.reference = None
+        self.dernier = None
+
+    def ecrire(self, etat):
+        """Ajoute une ligne si etat (State du contrôleur) est une nouvelle mesure."""
+        if etat is self.dernier or np.isnan(etat.tilt_deg):   # déjà écrite ou image sans mesure
+            return
+        self.dernier = etat
+        t = time.time()
+        fiable = getattr(etat, "fibre_fiable", True) and not np.isnan(etat.error_um)
+        if fiable and self.reference is None:
+            self.reference = etat.error_um
+        deplacement = etat.error_um - self.reference if self.reference is not None else float("nan")
+        heure = time.strftime("%H:%M:%S", time.localtime(t)) + f".{int(t % 1 * 1000):03d}"
+        nombres = (etat.error_um, deplacement, etat.diameter_um, etat.tilt_deg, etat.stage_um)
+        decalage, deplacement, diametre, inclinaison, platine = ("" if np.isnan(v) else f"{v:.3f}" for v in nombres)
+        self.table.writerow([heure, f"{t - self.debut:.3f}", decalage, deplacement, int(fiable), diametre,
+                             inclinaison, platine])
+        self.fichier.flush()
+
+    def close(self):
+        self.fichier.close()
 
 
 class Enregistreur:
@@ -94,7 +140,7 @@ class Enregistreur:
         return time.time() - self._debut if self.actif else 0.0
 
     def _boucle(self):
-        video, cle = None, None
+        video, table, cle = None, None, None
         cle_vue, t_vue = None, 0.0
         prochaine = time.time()
         try:
@@ -109,6 +155,9 @@ class Enregistreur:
                             continue
                         if video is not None:
                             video.release()
+                        if table is not None:
+                            table.close()
+                            table = None
                         chemin = self._chemin("video", "avi")
                         video = cv2.VideoWriter(str(chemin), cv2.VideoWriter_fourcc(*CODEC), VIDEO_FPS,
                                                 (vue.shape[1], vue.shape[0]))
@@ -116,6 +165,11 @@ class Enregistreur:
                             raise RuntimeError("Impossible de créer la vidéo")
                         cle = cle_vue
                         self.message = f"Vidéo : {chemin.name}"
+                        if cle[0].endswith("profil"):
+                            table = TableDeplacements(chemin.with_suffix(".csv"))
+                            self.message += " (+ déplacements en .csv)"
+                    if table is not None:
+                        table.ecrire(self.ctrl.state)
                     if shutil.disk_usage(DOSSIER).free / 1e6 < ESPACE_MIN_MO:
                         raise RuntimeError("Disque presque plein, enregistrement arrêté")
                     maintenant = time.time()
@@ -131,6 +185,8 @@ class Enregistreur:
             self.actif = False
             if video is not None:
                 video.release()
+            if table is not None:
+                table.close()
 
 
 def carte(enregistreur):
