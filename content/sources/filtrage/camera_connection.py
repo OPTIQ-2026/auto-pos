@@ -3,8 +3,7 @@ Tâche 1 — Acquisition live avec une caméra IDS (uEye CP) via IDS peak.
 Installer : IDS peak (extended setup), puis
             pip install ids_peak ids_peak_ipl opencv-python numpy
 
-python camera_connection.py        : affichage live. Touches : '+' / '-' exposition, 'c' / 'x' contraste
-                                     (affichage seulement), 'q' quitter.
+python camera_connection.py        : affichage live.
 python camera_connection.py --shm  : publie chaque image dans la SHM (lancé par main.py pour "camera").
 
 IDS peak Cockpit doit être fermé : une seule application peut piloter la caméra.
