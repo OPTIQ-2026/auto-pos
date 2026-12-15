@@ -862,6 +862,10 @@ class FiberGUI:
 
     def on_neural_enable(self, e):
         enabled = bool(e.value)
+        if enabled:
+            import faulthandler
+            faulthandler.dump_traceback_later(5)
+            
         shm.set("predict_active", enabled)
         if enabled:
             self.profile_enable.value = False
