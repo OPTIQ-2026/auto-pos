@@ -25,7 +25,7 @@ class Camera:
                  black_level: float = 0.0, contrast: float = 1.0) -> None:
         """Prépare la caméra sans s'y connecter.
  
-        Les réglages sont appliqués au moment de [`connect`][camera.Camera.connect].
+        Les réglages sont appliqués au moment de [`connect`][main_camera.Camera.connect].
  
         Args:
             exposure_ms: Temps d'exposition, en millisecondes.
