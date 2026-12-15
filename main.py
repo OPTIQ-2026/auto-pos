@@ -20,11 +20,7 @@ PROGRAMS = {
     "filtrage": SOURCES_DIRECTORY / "filtrage" / "main_filtrage.py",
     "reseau": SOURCES_DIRECTORY / "Reseau" / "predire_temps_reel.py",
     "stepper": SOURCES_DIRECTORY / "stepper" / "main_stepper.py",
-    "interface_emilien": SOURCES_DIRECTORY / "interface_test_emilien" / "main_interface.py",
-    "interface" : SOURCES_DIRECTORY / "interface" / "main_interface.py",
     "interface_reseau": SOURCES_DIRECTORY / "interface_reseau" / "main_interface.py",
-    "main_interface_new": SOURCES_DIRECTORY / "interface_reseau" / "main_interface_new.py",
-    "interface_reseau_2": SOURCES_DIRECTORY / "interface_reseau_saved" / "main_interface.py",
 }
 
 # Arguments passed to some programs on launch.
@@ -207,7 +203,7 @@ def main():
 
     parser = argparse.ArgumentParser(description="Central manager for project programs.")
 
-    parser.add_argument("programs", nargs="+", help="Programs to launch: camera, stepper, interface, interface_reseau, filtrage, reseau")
+    parser.add_argument("programs", nargs="+", help="Programs to launch: camera, stepper, interface_reseau, filtrage, reseau")
 
     args = parser.parse_args()
 

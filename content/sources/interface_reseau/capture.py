@@ -2,7 +2,7 @@
 capture.py
 
 Photo et vidéo de la vue affichée dans l'interface (lignes et texte compris), selon le mode choisi.
-Utilisé par main_interface.py et main_interface_new.py.
+Utilisé par main_interface.py.
 
 Fichiers : Vidéos/auto-pos/captures/<photo ou video>_<date>_<source>_<mode>.<jpg ou avi>
     source : live ou image
