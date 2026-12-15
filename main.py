@@ -16,13 +16,18 @@ SOURCES_DIRECTORY = CONTENT_DIRECTORY / "sources"
 SHM_DIRECTORY = SOURCES_DIRECTORY / "shm"
 
 PROGRAMS = {
-    "camera": SOURCES_DIRECTORY / "camera" / "main_camera.py",
+    "camera": SOURCES_DIRECTORY / "filtrage" / "camera_connection.py",
     "filtrage": SOURCES_DIRECTORY / "filtrage" / "main_filtrage.py",
     "reseau": SOURCES_DIRECTORY / "Reseau" / "predire_temps_reel.py",
     "stepper": SOURCES_DIRECTORY / "stepper" / "main_stepper.py",
     "interface_emilien": SOURCES_DIRECTORY / "interface_test_emilien" / "main_interface.py",
     "interface" : SOURCES_DIRECTORY / "interface" / "main_interface.py",
     "interface_reseau": SOURCES_DIRECTORY / "interface_reseau" / "main_interface.py",
+}
+
+# Arguments passed to some programs on launch.
+PROGRAM_ARGUMENTS = {
+    "camera": ["--shm"],   # camera_connection.py publishes its images to shared memory
 }
 
 # Active child processes
@@ -88,7 +93,7 @@ def launch_program(name):
 
     environment["PYTHONPATH"] = (str(SOURCES_DIRECTORY) + os.pathsep + existing_pythonpath)
 
-    process = subprocess.Popen([sys.executable, str(script)], cwd=SOURCES_DIRECTORY, env=environment)
+    process = subprocess.Popen([sys.executable, str(script), *PROGRAM_ARGUMENTS.get(name, [])], cwd=SOURCES_DIRECTORY, env=environment)
 
     processes.append((name, process))
 

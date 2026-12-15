@@ -3,14 +3,20 @@ stepper_to_shm_header.py
 
 Interface de communication entre les programmes.
 
-Plus tard on se chargera de ne modifier que les fonctions en bas du fichier pour communiquer avec le shm.
+Les variables déclarées dans shm_config.SHARED_VARIABLES passent par la mémoire partagée.
+Les autres restent locales. Sans le dossier shm (test en local), toutes restent locales.
 """
 
 # SECTION 0 : SHM Interface Import
 
-# Mis en commentaire pour tester en local sans le dossier shm.
-# À réactiver quand on passera au shm.
-# from shm.shm_manager import _read, _write
+import time
+from contextlib import contextmanager
+
+try:
+    from shm.shm_manager import _read, _write
+    from shm.shm_config import SHARED_VARIABLES
+except ImportError:   # test en local sans le dossier shm
+    SHARED_VARIABLES = {}
 
 # SECTION 1 : VARIABLES QUI SERONT A PARTAGER
 
@@ -32,10 +38,13 @@ vitesse = 1.0        # vitesse de déplacement (mm/s)
 pas = 0.1            # pas du déplacement relatif (mm)
 
 
-# SECTION 2 : Fonctions à accès (pour l'instant en local et plus tard au shm)
+# SECTION 2 : Fonctions d'accès
 
 def get(nom_variable):
-    """Retourne la valeur d'une variable globale."""
+    """Retourne la valeur d'une variable (lue dans la SHM si elle y est déclarée)."""
+
+    if nom_variable in SHARED_VARIABLES:
+        return _read(nom_variable)
 
     if nom_variable not in globals():
         raise NameError(f"Variable inconnue : {nom_variable}")
@@ -44,9 +53,37 @@ def get(nom_variable):
 
 
 def set(nom_variable, new_value):
-    """Modifie la valeur d'une variable globale."""
+    """Modifie la valeur d'une variable (écrite dans la SHM si elle y est déclarée)."""
+
+    if nom_variable in SHARED_VARIABLES:
+        _write(nom_variable, new_value)
+        return
 
     if nom_variable not in globals():
         raise NameError(f"Variable inconnue : {nom_variable}")
 
     globals()[nom_variable] = new_value
+
+
+# SECTION 3 : Horodatage des mouvements
+
+@contextmanager
+def mouvement():
+    """
+    À mettre autour de chaque déplacement bloquant des platines, pour publier etat_stepper :
+
+        with shm.mouvement():
+            platine_x.move_relative(0.01, Units.LENGTH_MILLIMETRES)
+
+    t_fin_mouvement est écrit même si le déplacement plante (time.time(), comme t_decalage).
+    """
+
+    t_debut = time.time()
+    etat = {"en_mouvement": True, "t_debut_mouvement": t_debut, "t_fin_mouvement": None, "duree_commande_ms": None}
+    set("etat_stepper", etat)
+    try:
+        yield
+    finally:
+        t_fin = time.time()
+        set("etat_stepper", {**etat, "en_mouvement": False, "t_fin_mouvement": t_fin,
+                             "duree_commande_ms": (t_fin - t_debut) * 1000})

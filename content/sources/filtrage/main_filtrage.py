@@ -28,6 +28,8 @@ Pour chaque image traitée, écriture de mesure_fibre :
         "pendant_mouvement",       # image prise pendant / juste après un mouvement de la platine
     }
 
+Puis écriture de decalage pour le stepper : voir calculer_decalage.
+
 Toutes les mesures sont aussi enregistrées dans filtrage/mesures/mesures_<date>.csv (séparateur ;),
 une ligne par image, écrite tout de suite (rien n'est perdu si le programme est arrêté brutalement).
 
@@ -55,6 +57,7 @@ ATTENTE_S = 0.002
 BILAN_TOUTES_LES = 100
 ENREGISTRER_CSV = True
 MARGE_APRES_MOUVEMENT_S = 0.1
+DELAI_SANS_IMAGE_S = 1.0   # au-delà, decalage repasse à None
 
 ENREGISTRER_VIDEO = True
 VIDEO_FPS = 10
@@ -84,9 +87,28 @@ def resultats(mesure, hauteur_image):
     }
 
 
+def calculer_decalage(mesure, hauteur_image):
+    """
+    Déplacement à corriger par le stepper : centre de la fibre - centre de l'image.
+
+    Args:
+        mesure (Mesure): Mesure de l'image.
+        hauteur_image (int): Hauteur de l'image (px).
+
+    Returns:
+        float or None: Décalage en mm, positif si la fibre est trop basse. None si la fibre n'est pas visible.
+    """
+    if not mesure.bas_ok:
+        return None
+    y_centre = (mesure.y_haut + mesure.y_bas) / 2
+    return float((y_centre - hauteur_image / 2) * UM_PAR_PIXEL / 1000)
+
+
 def pendant_mouvement(frame):
     """True si l'image a été prise pendant un mouvement de la platine ou juste après."""
     etat = shm.get("etat_stepper")
+    if etat is None:
+        return False
     if etat["en_mouvement"]:
         return True
     t_fin = etat["t_fin_mouvement"]
@@ -119,7 +141,7 @@ def vue_complete(image, I, mesure):
     if isinstance(position, dict):
         texte += "   platine " + "  ".join(f"{axe} = {um:9.1f} um" for axe, um in position.items())
     cv2.putText(vue, texte, (10, vue.shape[0] - 15), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2)
-    if etat["en_mouvement"]:
+    if etat is not None and etat["en_mouvement"]:
         cv2.putText(vue, "PLATINE EN MOUVEMENT", (10, vue.shape[0] - 45), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2)
     return vue
 
@@ -174,6 +196,7 @@ def main():
     fichier, ecrivain = (ouvrir_csv() if ENREGISTRER_CSV else None), None
     video = EnregistreurVideo() if ENREGISTRER_VIDEO else None
     prochain_test_arret = 0.0
+    t_derniere_image = time.time()
 
     try:
         while True:
@@ -183,6 +206,9 @@ def main():
                     break
 
             if shm.get("frame_id") == dernier_id:
+                if time.time() - t_derniere_image > DELAI_SANS_IMAGE_S:
+                    shm.set("decalage", None)
+                    t_derniere_image = time.time()
                 time.sleep(ATTENTE_S)
                 continue
 
@@ -191,6 +217,7 @@ def main():
             nb_sautees = max(frame_id - dernier_id - 1, 0) if dernier_id >= 0 else 0
             nb_sautees_total += nb_sautees
             dernier_id = frame_id
+            t_derniere_image = time.time()
 
             # la fibre a pu sauter, on la recherche partout
             bouge = pendant_mouvement(frame)
@@ -219,6 +246,9 @@ def main():
             }
             # profil pour l'interface
             shm.set("mesure_fibre", {**ligne, "profil": I.astype(np.float32)})
+            fiable = not bouge and not frame["saturee"]
+            shm.set("decalage", calculer_decalage(mesure, frame["image"].shape[0]) if fiable else None)
+            shm.set("t_decalage", frame["t_capture"])
 
             if fichier is not None:
                 if ecrivain is None:
@@ -246,6 +276,7 @@ def main():
                     if cv2.waitKey(1) & 0xFF == ord("q"):
                         break
     finally:
+        shm.set("decalage", None)
         if video is not None:
             video.close()
         if fichier is not None:
