@@ -1,4 +1,4 @@
-#import interface_to_shm_header as shm
+import interface_to_shm_header as shm
 import sys
 from pathlib import Path
 
@@ -187,6 +187,7 @@ class FiberController:
 
         self.mode = "Image" if isinstance(camera, NoSource) else "Live"   # "Live" or "Image"
         self.auto = False                   # automatic centering on/off
+        self.movement_enabled = False       # autorisation générale des déplacements via l'interface
         self.target = "Fiber center"        # "Fiber center" or "Core center"
         self.direction = 1                  # +1: moving the stage by +x moves the fiber down in the image
         self.image = None                   # uploaded image (grayscale)
@@ -245,16 +246,22 @@ class FiberController:
 
     # --- stage (may raise exceptions, handled by the caller) ---
     def jog(self, um):
+        if not self.movement_enabled:
+            raise RuntimeError("Les déplacements de la platine sont désactivés")
         with self._hw_lock:
             self.stage.move_rel(um)
         self._forget = True
 
     def move_abs(self, um):
+        if not self.movement_enabled:
+            raise RuntimeError("Les déplacements de la platine sont désactivés")
         with self._hw_lock:
             self.stage.move_abs(um)
         self._forget = True
 
     def home(self):
+        if not self.movement_enabled:
+            raise RuntimeError("Les déplacements de la platine sont désactivés")
         with self._hw_lock:
             self.stage.home()
         self._forget = True
@@ -307,6 +314,16 @@ class FiberController:
             img = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         return img
 
+    def _send_image_to_shm(self, img):
+        """Publie une image pour le programme neuronal si une nouvelle image est attendue."""
+        if not bool(shm.get("is_image_ready")):
+            shm.set("current_image", img)
+            shm.set("image_width", int(img.shape[1]))
+            shm.set("image_height", int(img.shape[0]))
+            shm.set("is_image_ready", True)
+            return True
+        return False
+
     def _live_step(self):
         if self._forget:                    # the stage moved: look for the fiber everywhere
             self._forget = False
@@ -317,6 +334,15 @@ class FiberController:
         with self._hw_lock:
             img = self._grab()
             stage_um = self.stage.position()
+
+        if bool(shm.get("predict_active")):
+            sent = self._send_image_to_shm(img)
+            status = "Image envoyée au traitement neuronal" if sent else "En attente du traitement neuronal"
+            self._publish_raw(img, status, stage_um)
+            return
+        if not bool(shm.get("traitement_profil_active")):
+            self._publish_raw(img, "Traitement désactivé", stage_um)
+            return
 
         try:
             m, I = mesurer_image(img, self.suivi, time.perf_counter() - self._t0)
@@ -344,6 +370,9 @@ class FiberController:
 
     def _control(self, err):
         """One control iteration. Returns the status text."""
+        if not self.movement_enabled:
+            self.auto = False
+            return "Stopped: stage movement disabled"
         if abs(err) <= self.deadband:
             self._worse, self._prev_err = 0, None
             return "Centered"
@@ -376,6 +405,14 @@ class FiberController:
         if self.image is None:
             self.latest_jpeg = self._placeholder("Load an image")
             self.state = State(status="No image loaded")
+            return
+        if bool(shm.get("predict_active")):
+            sent = self._send_image_to_shm(self.image)
+            status = "Image envoyée au traitement neuronal" if sent else "En attente du traitement neuronal"
+            self._publish_raw(self.image, status, None)
+            return
+        if not bool(shm.get("traitement_profil_active")):
+            self._publish_raw(self.image, "Traitement désactivé", None)
             return
         try:
             m, I = mesurer_image(self.image, Suivi(), 0.0)    # fresh tracking memory
@@ -616,6 +653,13 @@ class FiberGUI:
                 with ui.card().classes("w-full"):
                     ui.label("Contrôle du stage").classes("text-lg font-semibold")
 
+                    self.stage_enable = ui.switch(
+                        "Autoriser les déplacements de la platine",
+                        value=bool(shm.get("platine_active")),
+                        on_change=self.on_stage_enable,
+                    )
+                    self.ctrl.movement_enabled = bool(self.stage_enable.value)
+
                     self.step = ui.select(
                         [1, 5, 10, 50, 100],
                         value=10,
@@ -647,6 +691,26 @@ class FiberGUI:
                         ).props("outline").classes("flex-grow")
 
                     self.lbl_stage = ui.label("Stage: —").classes("text-sm")
+
+                with ui.card().classes("w-full"):
+                    ui.label("Mode de traitement").classes("text-lg font-semibold")
+
+                    profile_active = bool(shm.get("traitement_profil_active"))
+                    neural_active = bool(shm.get("predict_active"))
+                    if profile_active and neural_active:
+                        # En cas d'état incohérent au démarrage, priorité au mode profil.
+                        neural_active = False
+                        shm.set("predict_active", False)
+                    self.profile_enable = ui.switch(
+                        "Traitement par profil",
+                        value=profile_active,
+                        on_change=self.on_profile_enable,
+                    )
+                    self.neural_enable = ui.switch(
+                        "Traitement neuronal",
+                        value=neural_active,
+                        on_change=self.on_neural_enable,
+                    )
 
                 with ui.card().classes("w-full"):
                     ui.label("Asservissement automatique").classes("text-lg font-semibold")
@@ -723,11 +787,38 @@ class FiberGUI:
             title, unit = self.cam_meta[key]
             self.cam_labels[key].text = f"{title}: {applied:.2f} {unit}".strip()
 
+    # --- callbacks: SHM / autorisations ---
+    def on_stage_enable(self, e):
+        enabled = bool(e.value)
+        self.ctrl.movement_enabled = enabled
+        shm.set("platine_active", enabled)
+        if not enabled:
+            self.ctrl.stop()
+
+    def on_profile_enable(self, e):
+        enabled = bool(e.value)
+        shm.set("traitement_profil_active", enabled)
+        if enabled:
+            self.neural_enable.value = False
+            shm.set("predict_active", False)
+
+    def on_neural_enable(self, e):
+        enabled = bool(e.value)
+        shm.set("predict_active", enabled)
+        if enabled:
+            self.profile_enable.value = False
+            shm.set("traitement_profil_active", False)
+
     # --- callbacks: stage ---
     def on_jog(self, direction):
         self._safe(self.ctrl.jog, direction * self.step.value)
 
     def on_goto(self):
+        if not self.ctrl.movement_enabled:
+            ui.notify("Activez d'abord les déplacements de la platine", type="warning")
+            return
+        # L'interface travaille en µm ; les coordonnées de la platine dans le SHM sont en mm.
+        shm.set("CIBLE_Y", float(self.goto.value) / 1000.0)
         self._safe(self.ctrl.move_abs, self.goto.value)
 
     def on_home(self):
@@ -762,10 +853,11 @@ class FiberGUI:
         # camera and stage controls only in Live mode; manual stage moves not during automatic control
         for key, slider in self.cam_sliders.items():
             slider.set_enabled(live and self.ctrl.has_camera_setting(key))
-        for el in (self.btn_start, self.btn_stop, self.step):
-            el.set_enabled(live)
+        for el in (self.btn_start, self.btn_stop):
+            el.set_enabled(live and self.ctrl.movement_enabled)
+        self.step.set_enabled(live and self.ctrl.movement_enabled and not auto)
         for el in (self.btn_minus, self.btn_plus, self.btn_go, self.btn_home, self.goto):
-            el.set_enabled(live and not auto)
+            el.set_enabled(live and self.ctrl.movement_enabled and not auto)
 
         self.lbl_status.text = f"Status: {s.status}"
         self.lbl_error.text = f"Error: {self._fmt(s.error_um, '+.2f', 'µm')}"
@@ -774,6 +866,9 @@ class FiberGUI:
         self.lbl_offset.text = f"Core offset: {self._fmt(s.core_offset_um, '+.2f', 'µm')}"
         self.lbl_tilt.text = f"Tilt: {self._fmt(s.tilt_deg, '+.2f', '°')}"
         self.lbl_stage.text = f"Stage: {self._fmt(s.stage_um, '.1f', 'µm')}"
+        if s.stage_um is not None and not np.isnan(s.stage_um):
+            # POS_y est exprimée en mm dans la configuration SHM.
+            shm.set("POS_y", float(s.stage_um) / 1000.0)
 
         if live:
             err = None if np.isnan(s.error_um) else round(s.error_um, 2)

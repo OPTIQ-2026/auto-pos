@@ -18,8 +18,9 @@ SHM_DIRECTORY = SOURCES_DIRECTORY / "shm"
 PROGRAMS = {
     "camera": SOURCES_DIRECTORY / "camera" / "main_camera.py",
     "filtrage": SOURCES_DIRECTORY / "filtrage" / "main_filtrage.py",
+    "reseau": SOURCES_DIRECTORY / "Reseau" / "predire_temps_reel.py",
     "stepper": SOURCES_DIRECTORY / "stepper" / "main_stepper.py",
-    "interface": SOURCES_DIRECTORY / "interface" / "fiber_auto_positioning_layout.py",
+    "interface": SOURCES_DIRECTORY / "interface" / "main_interface.py",
 }
 
 # Active child processes
@@ -197,7 +198,7 @@ def main():
 
     parser = argparse.ArgumentParser(description="Central manager for project programs.")
 
-    parser.add_argument("programs", nargs="+", help="Programs to launch: camera, stepper, interface, filtrage")
+    parser.add_argument("programs", nargs="+", help="Programs to launch: camera, stepper, interface, filtrage, reseau")
 
     args = parser.parse_args()
 

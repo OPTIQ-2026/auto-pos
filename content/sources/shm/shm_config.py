@@ -61,7 +61,7 @@ SHARED_VARIABLES = {
         "size": DEFAULT_SHM_SIZE,
     },
 
-    "current_image": {
+    "camera_frame": {
         "initial_value": None,  # Image captée depuis la caméra.
         "size": 10 * DEFAULT_SHM_SIZE,
     },
@@ -79,10 +79,8 @@ SHARED_VARIABLES = {
 
     # Section : VARIABLES RELATIVES AU TRAITEMENT (TEMPORAIRES IMAGINÉES)
 
-    "active": {
-        "initial_value": False,  # FALSE empêche le programme d'écrire sur CIBLE_X et CIBLE_Y
-                                # (équivalent au mode manuel).
-                                # TRUE autorise le programme à écrire sur ces variables.
+    "traitement_profil_active": {
+        "initial_value": False,  # TRUE active le traitement d'image par profil.
         "size": DEFAULT_SHM_SIZE,
     },
 
@@ -106,7 +104,7 @@ SHARED_VARIABLES = {
         "size": DEFAULT_SHM_SIZE,
     },
 
-    "active": {
+    "platine_active": {
         "initial_value": False,  # TRUE si l'utilisateur autorise les déplacements.
         "size": DEFAULT_SHM_SIZE,
     },
@@ -166,11 +164,31 @@ SHARED_VARIABLES = {
         "size": DEFAULT_SHM_SIZE,
     },
 
+    "current_position": {
+        "initial_value": None,  # Position actuelle de la platine (x, y).
+        "size": DEFAULT_SHM_SIZE,
+    },
+
+    "etat_asservissement": {
+        "initial_value": None,  # Etat de l'asservissement de la platine.
+        "size": DEFAULT_SHM_SIZE,
+    },
+
+    "etat_stepper": {
+        "initial_value": None,  # Etat du stepper de la platine.
+        "size": DEFAULT_SHM_SIZE,
+    },
+
+    "commande_stepper": {
+        "initial_value": None,  # Commande envoyée au stepper de la platine.
+        "size": DEFAULT_SHM_SIZE,
+    },
+
     # Section : VARIABLES RELATIVES AU RESEAU DE NEURONES
-    
+
     "predict_active": {
-        "initial_value": False,
-        "size": 1024,
+        "initial_value": False,  # TRUE active le traitement neuronal.
+        "size": DEFAULT_SHM_SIZE,
     },
 
     "prediction_fibre": {
