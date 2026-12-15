@@ -612,6 +612,10 @@ class FiberGUI:
                     self.lbl_error = ui.label()
                     self.lbl_stats = ui.label()
 
+                    with ui.card().classes("w-full bg-blue-1"):
+                        ui.label("Décalage de la fibre (envoyé au stepper)").classes("text-xs text-grey-7")
+                        self.lbl_decalage = ui.label("—").classes("font-semibold")
+
                     with ui.grid(columns=2).classes("w-full gap-2"):
 
                         with ui.card().classes("bg-grey-2"):
@@ -876,6 +880,18 @@ class FiberGUI:
             return "—"
         return f"{value:{spec}} {unit}".strip()
 
+    @staticmethod
+    def _texte_decalage():
+        """Texte du décalage calculé par le filtrage (decalage, en mm dans la SHM)."""
+        t = shm.get("t_decalage")
+        if t is None or time.time() - t > 2:
+            return "— (pas de mesure : camera et filtrage sont-ils lancés ?)"
+        decalage = shm.get("decalage")
+        if decalage is None:
+            return "— (fibre non visible ou platine en mouvement)"
+        sens = "trop basse" if decalage > 0 else "trop haute"
+        return f"{decalage * 1000:+.2f} µm (fibre {sens})"
+
     def refresh(self):
         s = self.ctrl.state
         live = self.ctrl.mode == "Live"
@@ -892,6 +908,7 @@ class FiberGUI:
 
         self.lbl_status.text = f"Status: {s.status}"
         self.lbl_error.text = f"Error: {self._fmt(s.error_um, '+.2f', 'µm')}"
+        self.lbl_decalage.text = self._texte_decalage()
         self.lbl_diameter.text = f"Fiber diameter: {self._fmt(s.diameter_um, '.1f', 'µm')}"
         self.lbl_core.text = f"Core lines distance: {self._fmt(s.core_um, '.1f', 'µm')}"
         self.lbl_offset.text = f"Core offset: {self._fmt(s.core_offset_um, '+.2f', 'µm')}"

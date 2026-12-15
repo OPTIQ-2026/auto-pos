@@ -3,7 +3,7 @@ interface_to_shm_header.py
 
 Interface de communication entre l'interface et les autres programmes.
 
-Variables lues    : platine_active, traitement_profil_active, predict_active, prediction_fibre (réseau)
+Variables lues    : decalage, t_decalage (filtrage), platine_active, traitement_profil_active, predict_active, prediction_fibre (réseau)
 Variables écrites : platine_active, traitement_profil_active, predict_active, CIBLE_Y, POS_y (mm),
                     camera_frame, frame_id, image_width, image_height, is_image_ready
 
