@@ -23,6 +23,7 @@ PROGRAMS = {
     "interface_emilien": SOURCES_DIRECTORY / "interface_test_emilien" / "main_interface.py",
     "interface" : SOURCES_DIRECTORY / "interface" / "main_interface.py",
     "interface_reseau": SOURCES_DIRECTORY / "interface_reseau" / "main_interface.py",
+    "interface_reseau_2": SOURCES_DIRECTORY / "interface_reseau_saved" / "main_interface.py",
 }
 
 # Arguments passed to some programs on launch.
