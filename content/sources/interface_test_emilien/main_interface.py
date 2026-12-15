@@ -317,7 +317,7 @@ class FiberController:
     def _send_image_to_shm(self, img):
         """Publie une image pour le programme neuronal si une nouvelle image est attendue."""
         if not bool(shm.get("is_image_ready")):
-            shm.set("current_image", img)
+            shm.set("camera_frame", img)
             shm.set("image_width", int(img.shape[1]))
             shm.set("image_height", int(img.shape[0]))
             shm.set("is_image_ready", True)
