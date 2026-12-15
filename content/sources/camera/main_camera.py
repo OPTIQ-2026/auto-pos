@@ -65,7 +65,7 @@ class Camera:
 
         self.width = self._nodes.FindNode("Width").Value()
         self.height = self._nodes.FindNode("Height").Value()
-        self.set_frame_rate(self.frame_rate)      #limite l'exposition pour le debut
+        self.set_frame_rate(self.frame_rate)      
         self.set_black_level(self.black_level)
         self.set_gain(self.gain)
         self.set_exposure(self.exposure_ms)
@@ -109,7 +109,7 @@ class Camera:
         buffer = self._stream.WaitForFinishedBuffer(2000)
         image = ids_peak_ipl_extension.BufferToImage(buffer)
         image = self._converter.Convert(image, ids_peak_ipl.PixelFormatName_Mono8)
-        array = image.get_numpy_2D().copy()         # copy: the buffer is reused
+        array = image.get_numpy_2D().copy()
         self._stream.QueueBuffer(buffer)
         return self._contrast_table[array]
 
@@ -122,7 +122,7 @@ class Camera:
 
     def set_exposure(self, ms: float) -> float:
         """Règle le temps d'exposition en millisecondes. Retourne la valeur appliquée."""
-        self.exposure_ms = self._set("ExposureTime", ms * 1000) / 1000   # camera works in µs
+        self.exposure_ms = self._set("ExposureTime", ms * 1000) / 1000   
         return self.exposure_ms
 
     def set_gain(self, gain: float) -> float:
@@ -153,4 +153,3 @@ class Camera:
         node = self._nodes.FindNode(name)
         node.SetValue(min(max(value, node.Minimum()), node.Maximum()))
         return node.Value()
-print("Lancement de la camera")
