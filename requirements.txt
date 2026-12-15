@@ -1,0 +1,29 @@
+# python -m pip install -r requirements.txt
+
+# Images, filtrage et étalonnage.
+numpy
+opencv-python
+matplotlib
+
+# Réseau de neurones : prédiction et entraînement.
+scipy
+Pillow
+scikit-learn
+
+# Mémoire partagée : verrouillage entre les programmes.
+filelock
+
+# Interface web.
+nicegui
+fastapi
+
+# Matériel : bibliothèques Python de la caméra IDS et de la platine Zaber.
+# Le pilote et le logiciel IDS peak s'installent séparément avec l'installateur IDS.
+ids-peak
+ids-peak-ipl
+zaber-motion
+
+# Génération de la documentation du projet.
+zensical
+mkdocstrings-python
+
