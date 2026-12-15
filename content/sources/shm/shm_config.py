@@ -66,6 +66,11 @@ SHARED_VARIABLES = {
         "size": 10 * DEFAULT_SHM_SIZE,
     },
 
+    "frame_id": {
+        "initial_value": -1,  # Numéro de la dernière image de camera_frame (-1 : aucune image).
+        "size": 1024,
+    },
+
     "image_width": {
         "initial_value": 0,  # Largeur de l'image.
         "size": DEFAULT_SHM_SIZE,

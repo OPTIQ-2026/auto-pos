@@ -21,6 +21,7 @@ PROGRAMS = {
     "reseau": SOURCES_DIRECTORY / "Reseau" / "predire_temps_reel.py",
     "stepper": SOURCES_DIRECTORY / "stepper" / "main_stepper.py",
     "interface": SOURCES_DIRECTORY / "interface" / "main_interface.py",
+    "interface_reseau": SOURCES_DIRECTORY / "interface_reseau" / "main_interface.py",
 }
 
 # Active child processes
@@ -198,7 +199,7 @@ def main():
 
     parser = argparse.ArgumentParser(description="Central manager for project programs.")
 
-    parser.add_argument("programs", nargs="+", help="Programs to launch: camera, stepper, interface, filtrage, reseau")
+    parser.add_argument("programs", nargs="+", help="Programs to launch: camera, stepper, interface, interface_reseau, filtrage, reseau")
 
     args = parser.parse_args()
 
