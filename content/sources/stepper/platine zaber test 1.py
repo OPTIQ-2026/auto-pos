@@ -1,86 +1,121 @@
 from zaber_motion import Units
 from zaber_motion.binary import Connection, BinarySettings
+import stepper_to_shm_header as shm
 
-#  RÉGLAGES (arrete de croire que c'est h24 port 5 voir gestionnaire des taches)
-PORT = "COM5"
-VITESSE = 0.5
-X_MIN, X_MAX = 2.0, 20.0
-Y_MIN, Y_MAX = 2.0, 20.0
-CIBLE_X, CIBLE_Y = 15.0, 10.0
+PORT = "COM5"        # à vérifier dans le Gestionnaire de périphériques
+MM = Units.LENGTH_MILLIMETRES
+MM_S = Units.VELOCITY_MILLIMETRES_PER_SECOND
 
-with Connection.open_serial_port(PORT) as connexion:
 
-    # Détection des platines (voir code de renumerotation)
+# def lire_shm(nom, defaut):
+#     """Lit une variable du shm, ou renvoie la valeur par défaut si elle manque."""
+#     try:
+#         return shm.get(nom)
+#     except Exception:
+#         print(f"Variable '{nom}' absente du header, valeur par défaut : {defaut}")
+#         return defaut
+
+
+# def ecrire_shm(nom, valeur):
+#     try:
+#         shm.set(nom, valeur)
+#     except Exception:
+#         pass   # un souci de shm ne doit pas arrêter les platines
+
+
+def afficher(titre):
+    x, y = platine_x.get_position(MM), platine_y.get_position(MM)
+    ecrire_shm("pos_x", x)
+    ecrire_shm("pos_y", y)
+    print(f"{titre} : X = {x:.3f} mm, Y = {y:.3f} mm")
+
+
+def aller(platine, nom, cible, relatif=False):
+    """Déplace une platine en vérifiant la course. Ne plante jamais."""
+    try:
+        position = platine.get_position(MM)
+        arrivee = position + cible if relatif else cible
+        if not 0 <= arrivee <= course[nom]:
+            print(f"{nom.upper()} : {arrivee:.3f} mm hors course (0 à {course[nom]:.2f}), refusé")
+            return
+        if relatif:
+            platine.move_relative(cible, MM)
+        else:
+            platine.move_absolute(cible, MM)
+    except Exception as e:
+        print(f"{nom.upper()} : déplacement impossible : {e}")
+
+
+# --- Variables lues depuis le shm ---
+ACTIVE = lire_shm("active", False)
+HOMING = lire_shm("homing", False)
+VITESSE = lire_shm("vitesse", 0.5)
+PAS = lire_shm("pas", 0.1)
+CIBLE_X = lire_shm("cible_x", 10.0) + lire_shm("offset_x", 0.0)
+CIBLE_Y = lire_shm("cible_y", 10.0) + lire_shm("offset_y", 0.0)
+
+connexion = None
+try:
+    connexion = Connection.open_serial_port(PORT)
+
     appareils = connexion.detect_devices()
     print(f"{len(appareils)} platine(s) détectée(s)")
+    if len(appareils) < 2:
+        raise RuntimeError("2 platines attendues : vérifier l'alimentation et le câble de chaînage")
 
-    #attribution (a voir en fontion de ou es x ou y je dois juste échanger le 0 et le 1)
-    platine_x = appareils[0]
+    platine_x = appareils[0]   # échanger 0 et 1 si X et Y sont inversés
     platine_y = appareils[1]
-    
-        #  Limites de déplacement (en mm) (ne pas laisser la machine mentir c'est 0-25 max killswitch if not)
-    # X_MIN, X_MAX = 2.0, 20.0
-    # Y_MIN, Y_MAX = 2.0, 20.0
+    ecrire_shm("connecte", True)
 
-    # platine_x.settings.set(BinarySettings.MINIMUM_POSITION, X_MIN, Units.LENGTH_MILLIMETRES)
-    # platine_x.settings.set(BinarySettings.MAXIMUM_POSITION, X_MAX, Units.LENGTH_MILLIMETRES)
-    # platine_y.settings.set(BinarySettings.MINIMUM_POSITION, Y_MIN, Units.LENGTH_MILLIMETRES)
-    # platine_y.settings.set(BinarySettings.MAXIMUM_POSITION, Y_MAX, Units.LENGTH_MILLIMETRES)
+    # Course réelle de chaque platine (25,4 mm pour une T-LSM025A)
+    course = {}
+    for nom, p in (("x", platine_x), ("y", platine_y)):
+        try:
+            course[nom] = p.settings.get(BinarySettings.MAXIMUM_POSITION, MM)
+        except Exception:
+            course[nom] = 25.0
+    print(f"Course : X = {course['x']:.2f} mm, Y = {course['y']:.2f} mm")
 
-    # Relecture pour vérifier
-    # for nom, p in (("X", platine_x), ("Y", platine_y)):
-    #     mini = p.settings.get(BinarySettings.MINIMUM_POSITION, Units.LENGTH_MILLIMETRES)
-    #     maxi = p.settings.get(BinarySettings.MAXIMUM_POSITION, Units.LENGTH_MILLIMETRES)
-    #     print(f"{nom} : limites {mini:.2f} à {maxi:.2f} mm")
-    
-    #Réglage de la vitesse en mm/s et pas m/s attention ne pas depasser la vitesse de la lumiere 
-    VITESSE = 0.5
-    platine_x.settings.set(BinarySettings.TARGET_SPEED, VITESSE, Units.VELOCITY_MILLIMETRES_PER_SECOND)
-    platine_y.settings.set(BinarySettings.TARGET_SPEED, VITESSE, Units.VELOCITY_MILLIMETRES_PER_SECOND)
+    # Vitesse
+    for nom, p in (("x", platine_x), ("y", platine_y)):
+        try:
+            p.settings.set(BinarySettings.TARGET_SPEED, VITESSE, MM_S)
+        except Exception as e:
+            print(f"{nom.upper()} : vitesse non appliquée : {e}")
+    afficher("Départ")
 
-    # Homing
-    print("Homing en cours...")
-    platine_x.home()
-    platine_y.home()
-    print("Homing terminé")
-    
-    #  Balayage (aka fonction teddy reiner)
-#balayage = False      # mettre True pour lancer un balayage (repasse à False tout seul à la fin)
-#scan_x_debut = 3.0    # début du balayage en X (mm)
-#scan_x_fin = 18.0     # fin du balayage en X (mm)
-#scan_y_debut = 3.0    # début du balayage en Y (mm)
-#scan_y_fin = 18.0     # fin du balayage en Y (mm)
-#scan_pause = 0.5      # pause à chaque point pour laisser le temps de mesurer (s)
+    if not ACTIVE:
+        print("active = False dans le header : aucun déplacement")
+    else:
+        if HOMING:
+            print("Homing en cours (les platines vont en butée)...")
+            try:
+                platine_x.home()
+                platine_y.home()
+            except Exception as e:
+                print(f"Homing impossible : {e}")
+            afficher("Après homing")
 
-    #Déplacement absolu (de 0 à 25mm)
-    platine_x.move_absolute(10, Units.LENGTH_MILLIMETRES)
-    platine_y.move_absolute(15, Units.LENGTH_MILLIMETRES)
-    print("Déplacement absolu terminé")
-    
-        #  Aller à une position cible (en mm) (les coordonné du dernier pain au chocolat connu)
-    #CIBLE_X = 15.0   # entre 0 et 25
-    #CIBLE_Y = 10.0   # entre 0 et 25
+        aller(platine_x, "x", CIBLE_X)
+        aller(platine_y, "y", CIBLE_Y)
+        afficher("Cible atteinte")
 
-    #platine_x.move_absolute(CIBLE_X, Units.LENGTH_MILLIMETRES)
-    #platine_y.move_absolute(CIBLE_Y, Units.LENGTH_MILLIMETRES)
+        aller(platine_x, "x", PAS, relatif=True)
+        aller(platine_y, "y", PAS, relatif=True)
+        afficher("Après relatif")
 
-    # x = platine_x.get_position(Units.LENGTH_MILLIMETRES)
-    # y = platine_y.get_position(Units.LENGTH_MILLIMETRES)
-    # print(f"Position atteinte : X = {x:.3f} mm, Y = {y:.3f} mm")
-
-    # Déplacement relatif (a voir ici pour le repositionnement en fonction de la camera je pense)
-    platine_x.move_relative(0.1, Units.LENGTH_MILLIMETRES)
-    platine_y.move_relative(0.1, Units.LENGTH_MILLIMETRES)
-    print("Déplacement relatif terminé")
-
-
-    
-
-    # Lecture de la position
-    x = platine_x.get_position(Units.LENGTH_MILLIMETRES)
-    y = platine_y.get_position(Units.LENGTH_MILLIMETRES)
-    print(f"Position finale : X = {x:.3f} mm, Y = {y:.3f} mm")
-
-
-
-print("Connexion fermée")
+except KeyboardInterrupt:
+    print("Arrêt demandé")
+    try:
+        platine_x.stop()
+        platine_y.stop()
+    except Exception:
+        pass
+except Exception as e:
+    print(f"Erreur : {e}")
+   
+finally:
+    ecrire_shm("connecte", False)
+    if connexion is not None:
+        connexion.close()
+    print("Connexion fermée")

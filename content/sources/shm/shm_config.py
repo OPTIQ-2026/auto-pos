@@ -100,6 +100,12 @@ SHARED_VARIABLES = {
         "size": 10 * DEFAULT_SHM_SIZE,
     },
 
+    "decalage": {
+        "initial_value": 0.0,  # Contour détecté de la fibre sous forme de calcul
+                                    # qu'on pourra superposer si désiré dans l'interface.
+        "size":  DEFAULT_SHM_SIZE,
+    },
+
 
     # Section : VARIABLES RELATIVES À LA PLATINE
 
