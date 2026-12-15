@@ -1,15 +1,17 @@
-
 """
 Interface NiceGUI de positionnement de fibre optique.
 
-La communication avec les autres processus se fait uniquement
-par interface_to_shm_header.py.
+Communication avec les autres processus via interface_to_shm_header.py.
 
-Intégration :
-- Acquisition : current_image
-- Prédiction réseau : prediction_fibre
-- Détection classique : fiber_center
-- Mesures géométriques : fiber_fit
+Modes exclusifs :
+- profil : détection classique (traitement externe)
+- reseau : prédiction locale avec le modèle neuronal
+- aucun : aucun traitement
+
+Acquisition : current_image
+Prédiction réseau : prediction_fibre
+Détection classique : fiber_center
+Mesures géométriques : fiber_fit
 """
 
 import cv2
@@ -18,18 +20,10 @@ import math
 import time
 import hashlib
 import sys
-import threading
-
 from pathlib import Path
 from collections import deque
 from fastapi.responses import StreamingResponse
 from nicegui import app, ui
-
-import interface_to_shm_header as shm
-
-from Entrainement.predire import charger_modele, prediction
-from Entrainement.profils import profil_image
-
 
 # ---------------------------------------------------------------------
 # Chemins des modules du projet
@@ -37,10 +31,20 @@ from Entrainement.profils import profil_image
 
 QUI = Path(__file__).resolve().parent
 
-sys.path.append(str(QUI.parent / "shm"))
-sys.path.append(str(QUI.parent / "filtrage"))
-sys.path.append(str(QUI.parent / "camera"))
-sys.path.append(str(QUI.parent / "stepper"))
+for dossier in (
+    QUI.parent / "shm",
+    QUI.parent / "filtrage",
+    QUI.parent / "camera",
+    QUI.parent / "stepper",
+    QUI.parent / "Reseau",
+):
+    chemin = str(dossier)
+    if chemin not in sys.path:
+        sys.path.insert(0, chemin)
+
+import interface_to_shm_header as shm
+from Entrainement.predire import charger_modele, prediction
+from Entrainement.profils import profil_image
 
 
 # ---------------------------------------------------------------------
@@ -48,7 +52,6 @@ sys.path.append(str(QUI.parent / "stepper"))
 # ---------------------------------------------------------------------
 
 def read(name, default=None):
-    """Lecture tolérante d'une variable partagée."""
     try:
         value = shm.get(name)
         return default if value is None else value
@@ -57,12 +60,11 @@ def read(name, default=None):
 
 
 def write(name, value):
-    """Écriture tolérante dans la mémoire partagée."""
     try:
         shm.set(name, value)
         return True
     except Exception as exc:
-        print(f"Écriture SHM impossible ({name}) : {exc}")
+        print(f"[SHM] Écriture impossible ({name}) : {exc}", flush=True)
         return False
 
 
@@ -79,20 +81,16 @@ def number(value, default=float("nan")):
 # ---------------------------------------------------------------------
 
 def decode_image(value):
-    """Convertit une image SHM en tableau NumPy."""
-
     if value is None:
         return None
 
     if isinstance(value, np.ndarray):
         image = value
-
     elif isinstance(value, (bytes, bytearray, memoryview)):
         image = cv2.imdecode(
             np.frombuffer(value, np.uint8),
             cv2.IMREAD_UNCHANGED
         )
-
     else:
         try:
             image = np.asarray(value, dtype=np.uint8)
@@ -109,19 +107,14 @@ def decode_image(value):
 
 
 def as_image(value):
-    """Convertit current_image en image BGR pour l'affichage."""
-
     image = decode_image(value)
-
     if image is None:
         return None
 
     if image.ndim == 2:
         return cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
-
     if image.ndim == 3 and image.shape[2] == 4:
         return cv2.cvtColor(image, cv2.COLOR_BGRA2BGR)
-
     if image.ndim == 3 and image.shape[2] == 3:
         return image.copy()
 
@@ -129,19 +122,14 @@ def as_image(value):
 
 
 def as_gray_image(value):
-    """Convertit current_image en Mono8 pour le réseau."""
-
     image = decode_image(value)
-
     if image is None:
         return None
 
     if image.ndim == 2:
         return image
-
     if image.ndim == 3 and image.shape[2] == 3:
         return cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-
     if image.ndim == 3 and image.shape[2] == 4:
         return cv2.cvtColor(image, cv2.COLOR_BGRA2GRAY)
 
@@ -149,13 +137,10 @@ def as_gray_image(value):
 
 
 def image_signature(image):
-    """Identifie une nouvelle image à partir de son contenu."""
-
     if image is None:
         return None
 
     image = np.ascontiguousarray(image)
-
     digest = hashlib.blake2b(
         image.tobytes(),
         digest_size=16
@@ -165,19 +150,10 @@ def image_signature(image):
 
 
 # ---------------------------------------------------------------------
-# Prédiction du réseau de neurones
+# Prédiction réseau
 # ---------------------------------------------------------------------
 
 def traiter_prediction(image, modele):
-    """
-    Estime l'ordonnée du cœur sur une image Mono8.
-
-    Retourne un dictionnaire contenant :
-    - fiber_center : position verticale prédite
-    - error : erreur éventuelle
-    - t_prediction : instant de calcul
-    """
-
     resultat = {
         "fiber_center": None,
         "error": None,
@@ -185,17 +161,10 @@ def traiter_prediction(image, modele):
     }
 
     try:
-        y = float(
-            prediction(
-                profil_image(image),
-                modele
-            )
-        )
+        y = float(prediction(profil_image(image), modele))
 
         if not math.isfinite(y) or not 0 <= y < image.shape[0]:
-            raise ValueError(
-                "Position prédite non finie ou hors image."
-            )
+            raise ValueError("Position prédite non finie ou hors image.")
 
         resultat["fiber_center"] = y
 
@@ -203,7 +172,6 @@ def traiter_prediction(image, modele):
         resultat["error"] = str(erreur)
 
     resultat["t_prediction"] = time.time()
-
     return resultat
 
 
@@ -212,7 +180,6 @@ def traiter_prediction(image, modele):
 # ---------------------------------------------------------------------
 
 def extract_measurements(fit):
-
     result = {
         "diameter": float("nan"),
         "core": float("nan"),
@@ -245,29 +212,21 @@ def extract_measurements(fit):
 
 class FiberController:
 
+    MODES = ("profil", "reseau", "aucun")
+
     def __init__(self):
-
         self.image = None
-
-        self.latest_jpeg = self.placeholder(
-            "Waiting for camera image..."
-        )
-
+        self.latest_jpeg = self.placeholder("Waiting for camera image...")
         self.status = "Waiting for shared data"
-
         self.error_um = float("nan")
-
         self.measurements = extract_measurements(None)
 
         self.auto = False
         self.target = "Centre de la fibre"
-
         self.direction = 1
-
         self.deadband_um = 1.0
         self.kp = 0.7
         self.max_step_um = 50.0
-
         self.last_control = 0.0
         self.control_dt = 0.3
 
@@ -275,62 +234,101 @@ class FiberController:
         self.stage_history = deque(maxlen=150)
 
         self._image_signature = None
-        self._lock = threading.Lock()
 
-        # ---------------- Prédiction réseau ----------------
+        # Déterminer le mode initial depuis la SHM.
+        profile_active = bool(read("traitement_profil_active", False))
+        neural_active = bool(read("predict_active", False))
 
+        # Si les deux sont actifs au démarrage, on donne priorité au profil.
+        if profile_active and neural_active:
+            write("predict_active", False)
+            neural_active = False
+
+        if neural_active:
+            self.detection_mode = "reseau"
+        elif profile_active:
+            self.detection_mode = "profil"
+        else:
+            self.detection_mode = "aucun"
+
+        self.prediction_active = self.detection_mode == "reseau"
         self.modele_prediction = None
-
-        self.prediction_active = False
-
         self.prediction_error = None
-
         self.last_prediction_signature = None
+        self.last_prediction = read("prediction_fibre", None)
 
-        self.last_prediction = None
+        # Synchroniser les deux indicateurs SHM avec le mode retenu.
+        write("traitement_profil_active", self.detection_mode == "profil")
+        write("predict_active", self.detection_mode == "reseau")
 
     @staticmethod
     def placeholder(message):
-
         image = np.zeros((480, 640, 3), dtype=np.uint8)
-
         cv2.putText(
-            image,
-            message,
-            (25, 245),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.8,
-            (210, 210, 210),
-            2
+            image, message, (25, 245),
+            cv2.FONT_HERSHEY_SIMPLEX, 0.8,
+            (210, 210, 210), 2
         )
-
         ok, buffer = cv2.imencode(".jpg", image)
-
         return buffer.tobytes() if ok else b""
+
+    # ---------------------------------------------------------
+    # Mode de détection
+    # ---------------------------------------------------------
+
+    def set_detection_mode(self, mode):
+        if mode not in self.MODES:
+            raise ValueError(f"Mode de détection inconnu : {mode}")
+
+        # Arrêter les deux traitements avant d'activer le mode choisi.
+        if not write("traitement_profil_active", False):
+            raise RuntimeError("Impossible de désactiver le traitement par profil.")
+        if not write("predict_active", False):
+            raise RuntimeError("Impossible de désactiver le réseau neuronal.")
+
+        self.prediction_active = False
+        self.prediction_error = None
+        self.last_prediction = None
+        self.last_prediction_signature = None
+        write("prediction_fibre", None)
+
+        if mode == "profil":
+            if not write("traitement_profil_active", True):
+                raise RuntimeError("Impossible d'activer le traitement par profil.")
+
+        elif mode == "reseau":
+            if not write("predict_active", True):
+                raise RuntimeError("Impossible d'activer le réseau neuronal.")
+            self.prediction_active = True
+
+        self.detection_mode = mode
+        self._image_signature = None
+
+        print(f"[Interface] Mode de détection : {mode}", flush=True)
+
+    def start_prediction(self):
+        self.set_detection_mode("reseau")
+
+    def stop_prediction(self):
+        self.set_detection_mode("aucun")
 
     # ---------------------------------------------------------
     # Statuts caméra et platine
     # ---------------------------------------------------------
 
     def get_camera_status(self):
-
         connected = bool(read("camera_connecter", False))
         running = bool(read("camera_running", False))
         error = str(read("camera_error", "") or "")
-
         return connected, running, error
 
     def get_stage_status(self):
-
         connected = bool(read("connecte", False))
-
         x = number(read("POS_x", float("nan")))
         y = number(read("POS_y", float("nan")))
-
         return connected, x, y
 
     def get_stage_limits(self):
-
         return {
             "x_min": number(read("X_MIN", 0.0), 0.0),
             "x_max": number(read("X_MAX", 25000.0), 25000.0),
@@ -343,7 +341,6 @@ class FiberController:
     # ---------------------------------------------------------
 
     def set_camera_parameter(self, name, value):
-
         names = {
             "exposure": "exposure_ms",
             "gain": "gain",
@@ -353,7 +350,6 @@ class FiberController:
         }
 
         shm_name = names.get(name)
-
         if shm_name is None:
             return False
 
@@ -364,7 +360,6 @@ class FiberController:
     # ---------------------------------------------------------
 
     def load_image(self, data):
-
         image = cv2.imdecode(
             np.frombuffer(data, np.uint8),
             cv2.IMREAD_UNCHANGED
@@ -374,10 +369,7 @@ class FiberController:
             return False
 
         if image.ndim == 3 and image.shape[2] == 4:
-            image = cv2.cvtColor(
-                image,
-                cv2.COLOR_BGRA2BGR
-            )
+            image = cv2.cvtColor(image, cv2.COLOR_BGRA2BGR)
 
         if not write("current_image", image):
             return False
@@ -386,213 +378,129 @@ class FiberController:
         write("image_width", int(image.shape[1]))
         write("is_image_ready", True)
 
+        self._image_signature = None
         return True
 
     # ---------------------------------------------------------
-    # Prédiction du réseau
+    # Calcul de la prédiction réseau
     # ---------------------------------------------------------
 
-    def start_prediction(self):
-        """Active la prédiction."""
-
-        self.prediction_active = True
-
-        # Permet de traiter à nouveau l'image actuelle.
-        self.last_prediction_signature = None
-
-        print("[prediction] Activation du réseau.", flush=True)
-
-    def stop_prediction(self):
-        """Désactive la prédiction sans arrêter la caméra."""
-
-        self.prediction_active = False
-
-        self.prediction_error = None
-
-        self.last_prediction = None
-
-        self.last_prediction_signature = None
-
-        write("prediction_fibre", None)
-
-        print("[prediction] Réseau désactivé.", flush=True)
-
     def update_prediction(self):
-        """Prédit la position du cœur sur chaque nouvelle image."""
-
-        if not self.prediction_active:
+        if self.detection_mode != "reseau" or not self.prediction_active:
             return
 
         raw_image = read("current_image", None)
-
         image = as_gray_image(raw_image)
 
         if image is None:
             return
 
         signature = image_signature(image)
-
-        # Ne pas traiter deux fois la même image.
         if signature == self.last_prediction_signature:
             return
 
         try:
-
-            # Chargement du modèle une seule fois.
             if self.modele_prediction is None:
-
-                print(
-                    "[prediction] Chargement du modèle...",
-                    flush=True
-                )
-
+                print("[prediction] Chargement du modèle...", flush=True)
                 self.modele_prediction = charger_modele()
+                print("[prediction] Modèle chargé.", flush=True)
 
-                print(
-                    "[prediction] Modèle chargé.",
-                    flush=True
-                )
-
-            # Vérification avant le calcul.
-            if not self.prediction_active:
+            # Le mode peut avoir changé pendant le chargement du modèle.
+            if self.detection_mode != "reseau" or not self.prediction_active:
                 return
 
-            resultat = traiter_prediction(
-                image,
-                self.modele_prediction
-            )
+            resultat = traiter_prediction(image, self.modele_prediction)
 
-            if not self.prediction_active:
+            if self.detection_mode != "reseau" or not self.prediction_active:
                 return
 
-            # Publication dans la variable dédiée au réseau.
             if not write("prediction_fibre", resultat):
-                self.prediction_error = (
-                    "Impossible de publier le résultat dans la SHM."
-                )
+                self.prediction_error = "Impossible de publier le résultat dans la SHM."
                 return
 
             self.last_prediction_signature = signature
-
             self.last_prediction = resultat
-
             self.prediction_error = resultat["error"]
 
             if resultat["error"]:
-
-                print(
-                    f"[prediction] {resultat['error']}",
-                    flush=True
-                )
-
+                print(f"[prediction] {resultat['error']}", flush=True)
             else:
-
                 print(
-                    "[prediction] Position prédite : "
-                    f"{resultat['fiber_center']:.2f} px",
+                    f"[prediction] Position : {resultat['fiber_center']:.2f} px",
                     flush=True
                 )
 
         except Exception as erreur:
-
             self.prediction_error = str(erreur)
-
-            print(
-                f"[prediction] Erreur : {erreur}",
-                flush=True
-            )
+            print(f"[prediction] Erreur : {erreur}", flush=True)
 
     # ---------------------------------------------------------
-    # Actualisation de l'image
+    # Actualisation image et superposition
     # ---------------------------------------------------------
 
     def refresh_image_from_shm(self):
-
         raw = read("current_image", None)
-
         image = as_image(raw)
 
         if image is None:
             return
 
         signature = image_signature(image)
+        new_image = signature != self._image_signature
 
-        if signature == self._image_signature:
-            return
+        if new_image:
+            self._image_signature = signature
+            self.image = image
 
-        self._image_signature = signature
-
-        self.image = image
-
-        # Mesures issues du traitement classique.
+        # Les mesures géométriques viennent du traitement classique.
         fit = read("fiber_fit", None)
-
         self.measurements = extract_measurements(fit)
 
         display = image.copy()
-
         height, width = display.shape[:2]
-
-        # Priorité à la prédiction du réseau.
-        prediction_result = read("prediction_fibre", None)
 
         center = None
 
-        if isinstance(prediction_result, dict):
+        if self.detection_mode == "reseau":
+            prediction_result = read("prediction_fibre", None)
+            if isinstance(prediction_result, dict):
+                if prediction_result.get("error") is None:
+                    center = prediction_result.get("fiber_center")
 
-            if prediction_result.get("error") is None:
-                center = prediction_result.get("fiber_center")
-
-        # Sinon, on affiche le résultat du traitement classique.
-        if center is None:
+        elif self.detection_mode == "profil":
             center = read("fiber_center", None)
 
         center_x = float("nan")
         center_y = float("nan")
 
         if isinstance(center, dict):
-
             center_x = number(center.get("x", float("nan")))
-
             center_y = number(
-                center.get(
-                    "fiber_center",
-                    center.get("y", float("nan"))
-                )
+                center.get("fiber_center", center.get("y", float("nan")))
             )
 
         elif isinstance(center, (tuple, list, np.ndarray)):
-
             if len(center) >= 2:
                 center_x = number(center[0])
                 center_y = number(center[1])
-
             elif len(center) == 1:
                 center_y = number(center[0])
 
         elif center is not None:
-
             center_y = number(center)
 
-        # Position du cœur.
         if np.isfinite(center_x) and np.isfinite(center_y):
-
             cv2.circle(
                 display,
                 (int(center_x), int(center_y)),
-                6,
-                (0, 255, 0),
-                2
+                6, (0, 255, 0), 2
             )
-
         elif np.isfinite(center_y):
-
             cv2.line(
                 display,
                 (0, int(center_y)),
                 (width - 1, int(center_y)),
-                (0, 255, 0),
-                2
+                (0, 255, 0), 2
             )
 
         # Ligne de référence au centre vertical de l'image.
@@ -600,32 +508,26 @@ class FiberController:
             display,
             (0, height // 2),
             (width - 1, height // 2),
-            (255, 150, 0),
-            1
+            (255, 150, 0), 1
         )
 
         ok, buffer = cv2.imencode(".jpg", display)
-
         if ok:
             self.latest_jpeg = buffer.tobytes()
 
         self._update_error(center_y, height)
 
     def _update_error(self, center_y, height):
-
         if center_y is None or not np.isfinite(center_y):
             self.error_um = float("nan")
             return
 
         scale = number(read("um_per_pixel", 0.0), 0.0)
-
         if scale <= 0:
             self.error_um = float("nan")
             return
 
-        self.error_um = (
-            center_y - height / 2
-        ) * scale
+        self.error_um = (center_y - height / 2) * scale
 
     def upload_image(self, data):
         return self.load_image(data)
@@ -635,94 +537,62 @@ class FiberController:
     # ---------------------------------------------------------
 
     def jog_y(self, delta_um):
-
         current_target = number(
-            read("CIBLE_Y", read("POS_y", 0.0)),
-            0.0
+            read("CIBLE_Y", read("POS_y", 0.0)), 0.0
         )
-
         limits = self.get_stage_limits()
-
-        target = current_target + float(delta_um)
-
-        target = float(
-            np.clip(
-                target,
-                limits["y_min"],
-                limits["y_max"]
-            )
-        )
-
+        target = float(np.clip(
+            current_target + float(delta_um),
+            limits["y_min"], limits["y_max"]
+        ))
         return write("CIBLE_Y", target)
 
     def goto_y(self, position_um):
-
         limits = self.get_stage_limits()
-
         target = float(position_um)
 
         if not limits["y_min"] <= target <= limits["y_max"]:
-
             raise ValueError(
-                f"Position hors limites : "
-                f"{limits['y_min']:.1f} à "
-                f"{limits['y_max']:.1f} µm"
+                f"Position hors limites : {limits['y_min']:.1f} "
+                f"à {limits['y_max']:.1f} µm"
             )
 
         return write("CIBLE_Y", target)
 
     def jog_x(self, delta_um):
-
         current_target = number(
-            read("CIBLE_X", read("POS_x", 0.0)),
-            0.0
+            read("CIBLE_X", read("POS_x", 0.0)), 0.0
         )
-
         limits = self.get_stage_limits()
-
-        target = current_target + float(delta_um)
-
-        target = float(
-            np.clip(
-                target,
-                limits["x_min"],
-                limits["x_max"]
-            )
-        )
-
+        target = float(np.clip(
+            current_target + float(delta_um),
+            limits["x_min"], limits["x_max"]
+        ))
         return write("CIBLE_X", target)
 
     def goto_x(self, position_um):
-
         limits = self.get_stage_limits()
-
         target = float(position_um)
 
         if not limits["x_min"] <= target <= limits["x_max"]:
-
             raise ValueError(
-                f"Position hors limites : "
-                f"{limits['x_min']:.1f} à "
-                f"{limits['x_max']:.1f} µm"
+                f"Position hors limites : {limits['x_min']:.1f} "
+                f"à {limits['x_max']:.1f} µm"
             )
 
         return write("CIBLE_X", target)
 
     def start_auto(self):
-
         raise RuntimeError(
-            "L'asservissement automatique n'est pas encore "
-            "connecté à une commande dédiée dans la SHM."
+            "L'asservissement automatique n'est pas connecté à une commande SHM."
         )
 
     def stop_auto(self):
         self.auto = False
 
     def home(self):
-
         raise RuntimeError(
-            "Home désactivé : aucune commande Home dédiée "
-            "n'est définie dans shm_config.py."
+            "Home désactivé : aucune commande Home dédiée n'est définie dans shm_config.py."
         )
 
     # ---------------------------------------------------------
@@ -730,50 +600,28 @@ class FiberController:
     # ---------------------------------------------------------
 
     def refresh(self):
-
-        # Prédiction en premier.
         self.update_prediction()
-
-        # Actualisation de l'affichage.
         self.refresh_image_from_shm()
 
-        camera_connected, camera_running, camera_error = (
-            self.get_camera_status()
-        )
-
-        stage_connected, stage_x, stage_y = (
-            self.get_stage_status()
-        )
+        camera_connected, camera_running, camera_error = self.get_camera_status()
+        stage_connected, _, _ = self.get_stage_status()
 
         if camera_error:
-
             self.status = f"Erreur caméra : {camera_error}"
-
         elif not camera_connected:
-
             self.status = "Caméra non connectée"
-
         elif not camera_running:
-
             self.status = "Caméra connectée, acquisition arrêtée"
-
         elif not stage_connected:
-
             self.status = "Caméra active, platine non connectée"
-
-        elif self.prediction_active and self.prediction_error:
-
-            self.status = (
-                f"Erreur prédiction : {self.prediction_error}"
-            )
-
-        elif self.prediction_active:
-
-            self.status = "Caméra active, prédiction en cours"
-
+        elif self.detection_mode == "reseau" and self.prediction_error:
+            self.status = f"Erreur prédiction : {self.prediction_error}"
+        elif self.detection_mode == "reseau":
+            self.status = "Caméra active, réseau neuronal sélectionné"
+        elif self.detection_mode == "profil":
+            self.status = "Caméra active, détection par profil sélectionnée"
         else:
-
-            self.status = "Caméra active, prédiction arrêtée"
+            self.status = "Caméra active, détection désactivée"
 
 
 # ---------------------------------------------------------------------
@@ -791,19 +639,14 @@ class FiberGUI:
     ]
 
     def __init__(self, controller):
-
         self.ctrl = controller
-
         self.err_hist = deque(maxlen=150)
         self.stage_hist = deque(maxlen=150)
-
         self.cam_labels = {}
         self.cam_sliders = {}
 
         self.register_video_route()
-
         self.build()
-
         app.on_shutdown(self.ctrl.stop_prediction)
 
     # ---------------------------------------------------------
@@ -811,21 +654,16 @@ class FiberGUI:
     # ---------------------------------------------------------
 
     def register_video_route(self):
-
         @app.get("/video")
         def video():
-
             def frames():
-
                 while True:
-
                     yield (
                         b"--frame\r\n"
                         b"Content-Type: image/jpeg\r\n\r\n"
                         + self.ctrl.latest_jpeg
                         + b"\r\n"
                     )
-
                     time.sleep(0.05)
 
             return StreamingResponse(
@@ -834,21 +672,31 @@ class FiberGUI:
             )
 
     # ---------------------------------------------------------
+    # Callback du mode de détection
+    # ---------------------------------------------------------
+
+    def on_detection_mode(self, event):
+        try:
+            self.ctrl.set_detection_mode(event.value)
+            ui.notify(
+                f"Mode de détection : {event.value}",
+                type="positive"
+            )
+        except Exception as exc:
+            self.detection_mode.value = self.ctrl.detection_mode
+            ui.notify(
+                f"Erreur de changement de mode : {exc}",
+                type="negative"
+            )
+
+    # ---------------------------------------------------------
     # Construction de l'interface
     # ---------------------------------------------------------
 
     def build(self):
-
-        with ui.row().classes(
-            "w-full items-center justify-between mb-4"
-        ):
-
+        with ui.row().classes("w-full items-center justify-between mb-4"):
             with ui.column().classes("gap-0"):
-
-                ui.label(
-                    "Fiber auto-positioning"
-                ).classes("text-h5 font-bold")
-
+                ui.label("Fiber auto-positioning").classes("text-h5 font-bold")
                 ui.label(
                     "Camera acquisition, fiber analysis and positioning"
                 ).classes("text-sm text-grey-7")
@@ -864,20 +712,10 @@ class FiberGUI:
             # -------------------------------------------------
 
             with ui.column().classes("w-full min-w-0 gap-4"):
-
                 with ui.card().classes("w-full"):
-
-                    ui.label(
-                        "Acquisition"
-                    ).classes("text-lg font-semibold")
-
-                    self.camera_status = ui.label(
-                        "Caméra : —"
-                    ).classes("text-sm")
-
-                    self.camera_error = ui.label(
-                        ""
-                    ).classes("text-sm text-negative")
+                    ui.label("Acquisition").classes("text-lg font-semibold")
+                    self.camera_status = ui.label("Caméra : —").classes("text-sm")
+                    self.camera_error = ui.label("").classes("text-sm text-negative")
 
                     ui.upload(
                         label="Charger une image",
@@ -886,13 +724,9 @@ class FiberGUI:
                     ).props("accept=image/*").classes("w-full")
 
                 with ui.card().classes("w-full"):
-
-                    ui.label(
-                        "Camera settings"
-                    ).classes("text-lg font-semibold")
+                    ui.label("Camera settings").classes("text-lg font-semibold")
 
                     for key, title, unit, lo, hi, step, initial in self.CAMERA_SETTINGS:
-
                         self.cam_labels[key] = ui.label(
                             f"{title}: {initial} {unit}".strip()
                         ).classes("text-sm")
@@ -902,17 +736,11 @@ class FiberGUI:
                             max=hi,
                             step=step,
                             value=initial,
-                            on_change=lambda e, k=key: (
-                                self.on_camera_setting(k, e.value)
-                            ),
+                            on_change=lambda e, k=key: self.on_camera_setting(k, e.value),
                         ).classes("w-full")
 
                 with ui.card().classes("w-full"):
-
-                    ui.label(
-                        "Calibration"
-                    ).classes("text-lg font-semibold")
-
+                    ui.label("Calibration").classes("text-lg font-semibold")
                     self.scale_label = ui.label(
                         "Échelle : — µm/px"
                     ).classes("text-sm text-grey-7")
@@ -922,20 +750,10 @@ class FiberGUI:
             # -------------------------------------------------
 
             with ui.column().classes("w-full min-w-0 gap-4"):
-
                 with ui.card().classes("w-full"):
-
-                    with ui.row().classes(
-                        "w-full items-center justify-between"
-                    ):
-
-                        ui.label(
-                            "Live view"
-                        ).classes("text-lg font-semibold")
-
-                        ui.label(
-                            "Shared camera image"
-                        ).classes("text-sm text-grey-7")
+                    with ui.row().classes("w-full items-center justify-between"):
+                        ui.label("Live view").classes("text-lg font-semibold")
+                        ui.label("Shared camera image").classes("text-sm text-grey-7")
 
                     ui.html(
                         '<img src="/video" style="display:block;width:100%;'
@@ -945,94 +763,38 @@ class FiberGUI:
                     ).classes("w-full")
 
                 with ui.card().classes("w-full"):
-
-                    ui.label(
-                        "Measurements"
-                    ).classes("text-lg font-semibold")
-
-                    self.lbl_status = ui.label("Status: —")
-
-                    self.lbl_error = ui.label(
-                        "Erreur de centrage : —"
-                    )
+                    ui.label("Measurements").classes("text-lg font-semibold")
+                    self.lbl_status = ui.label("Status : —")
+                    self.lbl_error = ui.label("Erreur de centrage : —")
 
                     with ui.grid(columns=2).classes("w-full gap-2"):
+                        with ui.card().classes("bg-grey-2"):
+                            ui.label("Diamètre de la fibre").classes("text-xs text-grey-7")
+                            self.lbl_diameter = ui.label("—").classes("font-semibold")
 
                         with ui.card().classes("bg-grey-2"):
-
-                            ui.label(
-                                "Diamètre de la fibre"
-                            ).classes("text-xs text-grey-7")
-
-                            self.lbl_diameter = ui.label(
-                                "—"
-                            ).classes("font-semibold")
+                            ui.label("Distance du cœur").classes("text-xs text-grey-7")
+                            self.lbl_core = ui.label("—").classes("font-semibold")
 
                         with ui.card().classes("bg-grey-2"):
-
-                            ui.label(
-                                "Distance du cœur"
-                            ).classes("text-xs text-grey-7")
-
-                            self.lbl_core = ui.label(
-                                "—"
-                            ).classes("font-semibold")
+                            ui.label("Décalage du cœur").classes("text-xs text-grey-7")
+                            self.lbl_offset = ui.label("—").classes("font-semibold")
 
                         with ui.card().classes("bg-grey-2"):
-
-                            ui.label(
-                                "Décalage du cœur"
-                            ).classes("text-xs text-grey-7")
-
-                            self.lbl_offset = ui.label(
-                                "—"
-                            ).classes("font-semibold")
-
-                        with ui.card().classes("bg-grey-2"):
-
-                            ui.label(
-                                "Inclinaison"
-                            ).classes("text-xs text-grey-7")
-
-                            self.lbl_tilt = ui.label(
-                                "—"
-                            ).classes("font-semibold")
+                            ui.label("Inclinaison").classes("text-xs text-grey-7")
+                            self.lbl_tilt = ui.label("—").classes("font-semibold")
 
                 with ui.card().classes("w-full"):
-
-                    ui.label(
-                        "Historique des positions"
-                    ).classes("text-lg font-semibold")
+                    ui.label("Historique des positions").classes("text-lg font-semibold")
 
                     self.plot = ui.echart({
-
-                        "legend": {
-                            "data": [
-                                "Error (µm)",
-                                "Stage Y (µm)"
-                            ]
-                        },
-
-                        "xAxis": {
-                            "type": "category",
-                            "show": False,
-                            "data": []
-                        },
-
+                        "legend": {"data": ["Error (µm)", "Stage Y (µm)"]},
+                        "xAxis": {"type": "category", "show": False, "data": []},
                         "yAxis": [
-                            {
-                                "type": "value",
-                                "name": "Error (µm)"
-                            },
-                            {
-                                "type": "value",
-                                "name": "Stage Y (µm)",
-                                "scale": True
-                            },
+                            {"type": "value", "name": "Error (µm)"},
+                            {"type": "value", "name": "Stage Y (µm)", "scale": True},
                         ],
-
                         "series": [
-
                             {
                                 "name": "Error (µm)",
                                 "type": "line",
@@ -1042,13 +804,9 @@ class FiberGUI:
                                 "markLine": {
                                     "silent": True,
                                     "symbol": "none",
-                                    "data": [
-                                        {"yAxis": 1.0},
-                                        {"yAxis": -1.0}
-                                    ],
+                                    "data": [{"yAxis": 1.0}, {"yAxis": -1.0}],
                                 },
                             },
-
                             {
                                 "name": "Stage Y (µm)",
                                 "type": "line",
@@ -1056,11 +814,8 @@ class FiberGUI:
                                 "showSymbol": False,
                                 "data": [],
                             },
-
                         ],
-
                         "animation": False,
-
                     }).classes("w-full h-64")
 
             # -------------------------------------------------
@@ -1068,16 +823,9 @@ class FiberGUI:
             # -------------------------------------------------
 
             with ui.column().classes("w-full min-w-0 gap-4"):
-
                 with ui.card().classes("w-full"):
-
-                    ui.label(
-                        "Contrôle du stage"
-                    ).classes("text-lg font-semibold")
-
-                    self.stage_status = ui.label(
-                        "Platine : —"
-                    ).classes("text-sm")
+                    ui.label("Contrôle du stage").classes("text-lg font-semibold")
+                    self.stage_status = ui.label("Platine : —").classes("text-sm")
 
                     self.step = ui.select(
                         [1, 5, 10, 50, 100],
@@ -1085,36 +833,22 @@ class FiberGUI:
                         label="Pas de déplacement (µm)",
                     ).classes("w-full")
 
-                    ui.label(
-                        "Axe Y"
-                    ).classes("text-sm font-semibold")
-
+                    ui.label("Axe Y").classes("text-sm font-semibold")
                     with ui.row().classes("w-full justify-center"):
-
                         self.btn_y_minus = ui.button(
-                            "−Y",
-                            on_click=lambda: self.on_jog_y(-1)
+                            "−", on_click=lambda: self.on_jog_y(-1)
                         ).props("outline").classes("w-20")
-
                         self.btn_y_plus = ui.button(
-                            "+Y",
-                            on_click=lambda: self.on_jog_y(+1)
+                            "+", on_click=lambda: self.on_jog_y(+1)
                         ).props("outline").classes("w-20")
 
-                    ui.label(
-                        "Axe X"
-                    ).classes("text-sm font-semibold")
-
+                    ui.label("Axe X").classes("text-sm font-semibold")
                     with ui.row().classes("w-full justify-center"):
-
                         self.btn_x_minus = ui.button(
-                            "−X",
-                            on_click=lambda: self.on_jog_x(-1)
+                            "−", on_click=lambda: self.on_jog_x(-1)
                         ).props("outline").classes("w-20")
-
                         self.btn_x_plus = ui.button(
-                            "+X",
-                            on_click=lambda: self.on_jog_x(+1)
+                            "+", on_click=lambda: self.on_jog_x(+1)
                         ).props("outline").classes("w-20")
 
                     self.goto_x = ui.number(
@@ -1124,8 +858,7 @@ class FiberGUI:
                     ).classes("w-full")
 
                     self.btn_goto_x = ui.button(
-                        "Aller à X",
-                        on_click=lambda: self.on_goto("x")
+                        "Aller à X", on_click=lambda: self.on_goto("x")
                     ).classes("w-full")
 
                     self.goto_y = ui.number(
@@ -1135,56 +868,38 @@ class FiberGUI:
                     ).classes("w-full")
 
                     self.btn_goto_y = ui.button(
-                        "Aller à Y",
-                        on_click=lambda: self.on_goto("y")
+                        "Aller à Y", on_click=lambda: self.on_goto("y")
                     ).classes("w-full")
 
                     self.btn_home = ui.button(
-                        "Home",
-                        on_click=self.on_home
+                        "Home", on_click=self.on_home
                     ).props("outline").classes("w-full")
 
-                # -------------------------------------------------
-                # Prédiction réseau
-                # -------------------------------------------------
-
+                # Sélecteur unique des trois modes.
                 with ui.card().classes("w-full"):
+                    ui.label("Mode de détection").classes("text-lg font-semibold")
 
-                    ui.label(
-                        "Prédiction du réseau de neurones"
-                    ).classes("text-lg font-semibold")
+                    self.detection_mode = ui.radio(
+                        {
+                            "profil": "Détection par profil",
+                            "reseau": "Détection par réseau neuronal",
+                            "aucun": "Aucune détection",
+                        },
+                        value=self.ctrl.detection_mode,
+                        on_change=self.on_detection_mode,
+                    ).props("inline=false").classes("w-full")
 
+                    ui.separator()
+                    ui.label("État du réseau neuronal").classes("text-sm font-semibold")
                     self.prediction_status = ui.label(
-                        "Prédiction arrêtée"
+                        "Réseau désactivé"
                     ).classes("text-sm")
-
                     self.prediction_position = ui.label(
                         "Position prédite : —"
                     ).classes("text-sm")
 
-                    with ui.row().classes("w-full"):
-
-                        self.btn_start = ui.button(
-                            "Start",
-                            on_click=self.on_start,
-                            color="positive"
-                        ).classes("flex-grow")
-
-                        self.btn_stop = ui.button(
-                            "Stop",
-                            on_click=self.ctrl.stop_prediction,
-                            color="negative"
-                        ).classes("flex-grow")
-
-                # -------------------------------------------------
-                # Asservissement
-                # -------------------------------------------------
-
                 with ui.card().classes("w-full"):
-
-                    ui.label(
-                        "Asservissement automatique"
-                    ).classes("text-lg font-semibold")
+                    ui.label("Asservissement automatique").classes("text-lg font-semibold")
 
                     self.target_toggle = ui.toggle(
                         ["Centre de la fibre", "Centre du cœur"],
@@ -1198,14 +913,9 @@ class FiberGUI:
                     )
 
                     ui.label(
-                        "Asservissement mécanique non activé : "
-                        "la prédiction ne commande pas directement "
-                        "la platine."
+                        "Asservissement mécanique non activé : la détection "
+                        "ne commande pas directement la platine."
                     ).classes("text-xs text-grey-7")
-
-        # ---------------------------------------------------------
-        # Mise en forme
-        # ---------------------------------------------------------
 
         ui.add_head_html("""
         <style>
@@ -1218,22 +928,14 @@ class FiberGUI:
                 width: 100%;
                 align-items: start;
             }
-
-            .fiber-layout > * {
-                min-width: 0;
-            }
-
+            .fiber-layout > * { min-width: 0; }
             @media (max-width: 1100px) {
                 .fiber-layout {
-                    grid-template-columns:
-                        minmax(220px, 1fr) minmax(0, 2fr);
+                    grid-template-columns: minmax(220px, 1fr) minmax(0, 2fr);
                 }
             }
-
             @media (max-width: 750px) {
-                .fiber-layout {
-                    grid-template-columns: minmax(0, 1fr);
-                }
+                .fiber-layout { grid-template-columns: minmax(0, 1fr); }
             }
         </style>
         """)
@@ -1246,44 +948,27 @@ class FiberGUI:
     # ---------------------------------------------------------
 
     async def on_upload(self, event):
-
         try:
-
             data = await event.file.read()
-
             if self.ctrl.upload_image(data):
-
                 ui.notify(
                     "Image envoyée dans la mémoire partagée",
                     type="positive"
                 )
-
             else:
-
-                ui.notify(
-                    "Impossible de lire cette image",
-                    type="negative"
-                )
-
+                ui.notify("Impossible de lire cette image", type="negative")
         except Exception as exc:
-
-            ui.notify(
-                f"Erreur lors du chargement : {exc}",
-                type="negative"
-            )
+            ui.notify(f"Erreur lors du chargement : {exc}", type="negative")
 
     def on_camera_setting(self, key, value):
-
         if value is None:
             return
 
         if not self.ctrl.set_camera_parameter(key, value):
-
             ui.notify(
                 f"Impossible d'écrire le paramètre {key} dans la SHM",
                 type="warning"
             )
-
             return
 
         title, unit = next(
@@ -1291,46 +976,22 @@ class FiberGUI:
             for item in self.CAMERA_SETTINGS
             if item[0] == key
         )
-
-        self.cam_labels[key].text = (
-            f"{title}: {float(value):.2f} {unit}".strip()
-        )
+        self.cam_labels[key].text = f"{title}: {float(value):.2f} {unit}".strip()
 
     def on_jog_y(self, direction):
-
-        self._safe(
-            self.ctrl.jog_y,
-            direction * float(self.step.value)
-        )
+        self._safe(self.ctrl.jog_y, direction * float(self.step.value))
 
     def on_jog_x(self, direction):
-
-        self._safe(
-            self.ctrl.jog_x,
-            direction * float(self.step.value)
-        )
+        self._safe(self.ctrl.jog_x, direction * float(self.step.value))
 
     def on_goto(self, axis):
-
         if axis == "x":
-
-            self._safe(
-                self.ctrl.goto_x,
-                self.goto_x.value
-            )
-
+            self._safe(self.ctrl.goto_x, self.goto_x.value)
         else:
-
-            self._safe(
-                self.ctrl.goto_y,
-                self.goto_y.value
-            )
+            self._safe(self.ctrl.goto_y, self.goto_y.value)
 
     def on_home(self):
         self._safe(self.ctrl.home)
-
-    def on_start(self):
-        self._safe(self.ctrl.start_prediction)
 
     def on_target(self, event):
         self.ctrl.target = event.value
@@ -1340,31 +1001,20 @@ class FiberGUI:
 
     @staticmethod
     def _safe(action, *args):
-
         try:
-
             result = action(*args)
-
             if result is False:
-
                 ui.notify(
                     "La commande n'a pas pu être envoyée à la SHM",
                     type="warning"
                 )
-
         except Exception as exc:
-
-            ui.notify(
-                str(exc),
-                type="negative"
-            )
+            ui.notify(str(exc), type="negative")
 
     @staticmethod
     def fmt(value, spec, unit=""):
-
         if value is None or not np.isfinite(number(value)):
             return "—"
-
         return f"{float(value):{spec}} {unit}".strip()
 
     # ---------------------------------------------------------
@@ -1372,138 +1022,80 @@ class FiberGUI:
     # ---------------------------------------------------------
 
     def refresh(self):
-
         self.ctrl.refresh()
 
-        camera_connected, camera_running, camera_error = (
-            self.ctrl.get_camera_status()
-        )
-
-        stage_connected, stage_x, stage_y = (
-            self.ctrl.get_stage_status()
-        )
+        camera_connected, camera_running, camera_error = self.ctrl.get_camera_status()
+        stage_connected, stage_x, stage_y = self.ctrl.get_stage_status()
 
         self.header_status.text = self.ctrl.status
 
         self.camera_status.text = (
-            f"Caméra : "
-            f"{'connectée' if camera_connected else 'déconnectée'} | "
+            f"Caméra : {'connectée' if camera_connected else 'déconnectée'} | "
             f"{'acquisition active' if camera_running else 'arrêtée'}"
         )
-
         self.camera_error.text = camera_error
 
         self.stage_status.text = (
-            f"Platine : "
-            f"{'connectée' if stage_connected else 'déconnectée'} | "
+            f"Platine : {'connectée' if stage_connected else 'déconnectée'} | "
             f"X = {self.fmt(stage_x, '.1f', 'µm')} | "
             f"Y = {self.fmt(stage_y, '.1f', 'µm')}"
         )
 
-        scale = number(
-            read("um_per_pixel", float("nan"))
-        )
-
-        self.scale_label.text = (
-            f"Échelle : {self.fmt(scale, '.5f', 'µm/px')}"
-        )
+        scale = number(read("um_per_pixel", float("nan")))
+        self.scale_label.text = f"Échelle : {self.fmt(scale, '.5f', 'µm/px')}"
 
         for slider in self.cam_sliders.values():
             slider.set_enabled(camera_connected)
 
         for button in (
-            self.btn_y_minus,
-            self.btn_y_plus,
-            self.btn_x_minus,
-            self.btn_x_plus,
-            self.btn_goto_x,
-            self.btn_goto_y,
+            self.btn_y_minus, self.btn_y_plus,
+            self.btn_x_minus, self.btn_x_plus,
+            self.btn_goto_x, self.btn_goto_y,
         ):
-
             button.set_enabled(stage_connected)
 
         self.btn_home.set_enabled(False)
 
-        # État des boutons de prédiction.
-        self.btn_start.set_enabled(
-            not self.ctrl.prediction_active
-        )
+        # Mettre à jour le sélecteur si le mode a été changé ailleurs.
+        if self.detection_mode.value != self.ctrl.detection_mode:
+            self.detection_mode.value = self.ctrl.detection_mode
 
-        self.btn_stop.set_enabled(
-            self.ctrl.prediction_active
-        )
-
-        # État du réseau.
-        if self.ctrl.prediction_active:
-
+        if self.ctrl.detection_mode == "reseau":
             if self.ctrl.prediction_error:
-
                 self.prediction_status.text = (
                     f"Erreur : {self.ctrl.prediction_error}"
                 )
-
             elif self.ctrl.last_prediction is not None:
-
-                self.prediction_status.text = (
-                    "Réseau actif : prédiction effectuée"
-                )
-
+                self.prediction_status.text = "Réseau actif : prédiction effectuée"
             else:
+                self.prediction_status.text = "Réseau actif : attente d'une image"
 
-                self.prediction_status.text = (
-                    "Réseau actif : attente d'une image"
-                )
-
+        elif self.ctrl.detection_mode == "profil":
+            self.prediction_status.text = "Détection classique par profil active"
         else:
-
-            self.prediction_status.text = "Prédiction arrêtée"
+            self.prediction_status.text = "Tous les traitements sont désactivés"
 
         result = self.ctrl.last_prediction
-
-        if isinstance(result, dict):
-
-            position = result.get("fiber_center")
-
-        else:
-
-            position = None
-
+        position = result.get("fiber_center") if isinstance(result, dict) else None
         self.prediction_position.text = (
-            "Position prédite : "
-            f"{self.fmt(position, '.2f', 'px')}"
+            f"Position prédite : {self.fmt(position, '.2f', 'px')}"
         )
 
-        # Mesures.
         self.lbl_status.text = f"Status : {self.ctrl.status}"
-
         self.lbl_error.text = (
-            "Erreur de centrage : "
-            f"{self.fmt(self.ctrl.error_um, '+.2f', 'µm')}"
+            f"Erreur de centrage : {self.fmt(self.ctrl.error_um, '+.2f', 'µm')}"
         )
 
-        m = self.ctrl.measurements
-
-        self.lbl_diameter.text = self.fmt(
-            m["diameter"], ".1f", "µm"
-        )
-
-        self.lbl_core.text = self.fmt(
-            m["core"], ".1f", "µm"
-        )
-
-        self.lbl_offset.text = self.fmt(
-            m["offset"], "+.2f", "µm"
-        )
-
-        self.lbl_tilt.text = self.fmt(
-            m["tilt"], "+.2f", "°"
-        )
+        measurements = self.ctrl.measurements
+        self.lbl_diameter.text = self.fmt(measurements["diameter"], ".1f", "µm")
+        self.lbl_core.text = self.fmt(measurements["core"], ".1f", "µm")
+        self.lbl_offset.text = self.fmt(measurements["offset"], "+.2f", "µm")
+        self.lbl_tilt.text = self.fmt(measurements["tilt"], "+.2f", "°")
 
         self.err_hist.append(
             None if not np.isfinite(self.ctrl.error_um)
             else round(self.ctrl.error_um, 3)
         )
-
         self.stage_hist.append(
             None if not np.isfinite(stage_y)
             else round(stage_y, 3)
@@ -1514,19 +1106,9 @@ class FiberGUI:
     # ---------------------------------------------------------
 
     def update_plot(self):
-
-        self.plot.options["xAxis"]["data"] = list(
-            range(len(self.err_hist))
-        )
-
-        self.plot.options["series"][0]["data"] = list(
-            self.err_hist
-        )
-
-        self.plot.options["series"][1]["data"] = list(
-            self.stage_hist
-        )
-
+        self.plot.options["xAxis"]["data"] = list(range(len(self.err_hist)))
+        self.plot.options["series"][0]["data"] = list(self.err_hist)
+        self.plot.options["series"][1]["data"] = list(self.stage_hist)
         self.plot.update()
 
     # ---------------------------------------------------------
@@ -1534,7 +1116,6 @@ class FiberGUI:
     # ---------------------------------------------------------
 
     def run(self, port=8080):
-
         ui.run(
             port=port,
             title="Fiber auto-positioning",
@@ -1547,7 +1128,4 @@ class FiberGUI:
 # ---------------------------------------------------------------------
 
 if __name__ in {"__main__", "__mp_main__"}:
-
-    FiberGUI(
-        FiberController()
-    ).run()
+    FiberGUI(FiberController()).run()
