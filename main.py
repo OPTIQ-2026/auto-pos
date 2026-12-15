@@ -20,7 +20,7 @@ PROGRAMS = {
     "filtrage": SOURCES_DIRECTORY / "filtrage" / "main_filtrage.py",
     "reseau": SOURCES_DIRECTORY / "Reseau" / "predire_temps_reel.py",
     "stepper": SOURCES_DIRECTORY / "stepper" / "main_stepper.py",
-    "interface": SOURCES_DIRECTORY / "interface_test_emilien" / "main_interface.py",
+    "interface_emilien": SOURCES_DIRECTORY / "interface_test_emilien" / "main_interface.py",
     "interface" : SOURCES_DIRECTORY / "interface" / "main_interface.py",
     "interface_reseau": SOURCES_DIRECTORY / "interface_reseau" / "main_interface.py",
 }

@@ -1,34 +1,38 @@
+"""
+interface_to_shm_header.py
 
-from pathlib import Path
-import sys
+Interface de communication entre les programmes.
 
-# Ajouter content/sources au chemin de recherche Python
-SOURCES_DIRECTORY = Path(__file__).resolve().parents[1]
+Les variables ci-dessous sont des EXEMPLES.
+Chacun doit y déclarer ses propres variables globales destinées à être échangées avec les autres programmes.
 
-if str(SOURCES_DIRECTORY) not in sys.path:
-    sys.path.insert(0, str(SOURCES_DIRECTORY))
+Plus tard on se chargera de ne modifier que les fonctions en bas du fichier pour communiquer avec le shm.
+"""
+
+
+# SECTION 0 : SHM Interface Import
 
 from shm.shm_manager import _read, _write
-from shm.shm_config import SHARED_VARIABLES
 
+# SECTION 1 : VARIABLES QUI SERONT A PARTAGER
+
+# SECTION 2 : Fonctions à accès (pour l'instant en local et plus tard au shm)
 
 def get(nom_variable):
-    """Lit une variable dans la mémoire partagée."""
+    """Retourne la valeur d'une variable globale."""
 
-    if nom_variable not in SHARED_VARIABLES:
-        raise NameError(
-            f"La variable '{nom_variable}' n'existe pas dans shm_config.py"
-        )
+    if nom_variable not in globals():
+        raise NameError(f"Variable inconnue : {nom_variable}")
 
+    #return globals()[nom_variable]
     return _read(nom_variable)
 
 
 def set(nom_variable, new_value):
-    """Écrit une variable dans la mémoire partagée."""
+    """Modifie la valeur d'une variable globale."""
 
-    if nom_variable not in SHARED_VARIABLES:
-        raise NameError(
-            f"La variable '{nom_variable}' n'existe pas dans shm_config.py"
-        )
+    if nom_variable not in globals():
+        raise NameError(f"Variable inconnue : {nom_variable}")
 
+    #globals()[nom_variable] = new_value
     _write(nom_variable, new_value)

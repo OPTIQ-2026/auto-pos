@@ -7,20 +7,20 @@ MM = Units.LENGTH_MILLIMETRES
 MM_S = Units.VELOCITY_MILLIMETRES_PER_SECOND
 
 
-# def lire_shm(nom, defaut):
-#     """Lit une variable du shm, ou renvoie la valeur par défaut si elle manque."""
-#     try:
-#         return shm.get(nom)
-#     except Exception:
-#         print(f"Variable '{nom}' absente du header, valeur par défaut : {defaut}")
-#         return defaut
+def lire_shm(nom, defaut):
+    """Lit une variable du shm, ou renvoie la valeur par défaut si elle manque."""
+    try:
+        return shm.get(nom)
+    except Exception:
+        print(f"Variable '{nom}' absente du header, valeur par défaut : {defaut}")
+        return defaut
 
 
-# def ecrire_shm(nom, valeur):
-#     try:
-#         shm.set(nom, valeur)
-#     except Exception:
-#         pass   # un souci de shm ne doit pas arrêter les platines
+def ecrire_shm(nom, valeur):
+    try:
+        shm.set(nom, valeur)
+    except Exception:
+        pass   # un souci de shm ne doit pas arrêter les platines
 
 
 def afficher(titre):
