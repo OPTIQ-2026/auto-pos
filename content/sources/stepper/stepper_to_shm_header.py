@@ -32,9 +32,9 @@ pos_x = 0.0          # position actuelle en X (écrite par le programme)
 pos_y = 0.0          # position actuelle en Y (écrite par le programme)
 
 # --- Réglages ---
-offset_x = 0.0       # décalage ajouté à la cible en X (mm)
-offset_y = 0.0       # décalage ajouté à la cible en Y (mm)
-vitesse = 0.5        # vitesse de déplacement (mm/s)
+offset_x = 1.0       # décalage ajouté à la cible en X (mm)
+offset_y = 2.0       # décalage ajouté à la cible en Y (mm)
+vitesse = 1.0        # vitesse de déplacement (mm/s)
 pas = 0.1            # pas du déplacement relatif (mm)
 
 
