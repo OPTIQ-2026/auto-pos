@@ -6,7 +6,8 @@ L'écart à corriger est la variable decalage, écrite par le filtrage.
 
 Déroulement :
     1. Connexion aux platines (mêmes appels que "platine zaber test 1.py").
-    2. Attente de l'autorisation de bouger (platine_active) et des premières mesures du filtrage.
+    2. Attente de l'autorisation de bouger (platine_active) ; le centrage part alors tout seul
+       (ou à la commande "start" de l'interface si ASSERVISSEMENT_AU_DEMARRAGE = False).
     3. Étalonnage automatique : chaque axe est déplacé de PAS_ETALONNAGE_UM puis ramené.
        L'axe qui fait le plus bouger la fibre dans l'image est retenu, avec son sens
        et son rapport (déplacement de la fibre dans l'image / déplacement de la platine).
@@ -45,7 +46,7 @@ HOMING = False               # True : homing au démarrage (la platine part à 0
 # étalonnage automatique
 PAS_ETALONNAGE_UM = 10
 RAPPORT_MIN = 0.2            # en dessous, l'axe ne déplace pas la fibre dans l'image (normal : environ 1)
-AXE_IMPOSE = None            # "x" ou "y" pour ne pas tester les deux axes
+AXE_IMPOSE = "y"             # seul axe qui déplace la fibre dans l'image ; None : tester les deux
 
 # boucle
 NB_MESURES = 3               # images moyennées par cycle (médiane)
@@ -59,7 +60,7 @@ ATTENTE_CYCLE_S = 0.05       # pause entre deux cycles quand la fibre est dans l
 
 # pilotage par l'interface
 ATTENDRE_AUTORISATION = True         # False : bouge sans attendre platine_active
-ASSERVISSEMENT_AU_DEMARRAGE = True   # dès l'autorisation ; False : on attend aussi la commande "start"
+ASSERVISSEMENT_AU_DEMARRAGE = True   # True : dès l'autorisation ; False : on attend la commande "start"
 PAS_MANUEL_MAX_UM = 500              # déplacement manuel maximal par clic
 
 
@@ -80,7 +81,8 @@ class Platines:
             raise RuntimeError(f"{len(AXES)} platines attendues, {len(appareils)} détectée(s).")
         self.platines = {nom: appareils[i] for nom, i in AXES.items()}
 
-        for p in self.platines.values():
+        self.attendre_libres()
+        for p in self.utiles().values():
             p.settings.set(BinarySettings.TARGET_SPEED, VITESSE_MM_S, Units.VELOCITY_MILLIMETRES_PER_SECOND)
         if HOMING:
             print("Homing en cours...")
@@ -92,6 +94,25 @@ class Platines:
                           for nom, p in self.platines.items()}
         for nom in self.platines:
             print(f"  platine {nom} : position {self.position(nom):.1f} µm sur {self.course_um[nom]:.1f} µm")
+
+    def utiles(self):
+        """Platines utilisées : celle de AXE_IMPOSE, ou toutes."""
+        return {AXE_IMPOSE: self.platines[AXE_IMPOSE]} if AXE_IMPOSE else self.platines
+
+    def attendre_libres(self):
+        """Attend que les platines soient libres (bouton manuel tourné : elles refusent les commandes)."""
+        annonce = None
+        while True:
+            occupees = [nom for nom, p in self.utiles().items() if p.is_busy()]
+            if occupees != annonce and (occupees or annonce):
+                message = (f"platine {', '.join(occupees)} occupée : remettre sa molette au centre" if occupees
+                           else "platines libres")
+                print(f"[stepper] {message}", flush=True)
+                shm.set("etat_asservissement", {"actif": False, "axe": None, "message": message})
+            if not occupees:
+                return
+            annonce = occupees
+            time.sleep(0.5)
 
     def dans_la_course(self, axe, um):
         """True si un déplacement relatif de um reste entre 0 et la course de la platine."""
@@ -372,6 +393,7 @@ class Controle:
         action = commande.get("action")
         try:
             if action == "start":
+                verifier_autorisation()
                 self.demarrer()
             elif action == "stop":
                 self.actif = False
@@ -470,6 +492,11 @@ def boucle(platines):
             autorise_maintenant = autorise()
             if autorise_maintenant and not autorise_avant and ASSERVISSEMENT_AU_DEMARRAGE:
                 controle.demarrer()
+            if autorise_avant and not autorise_maintenant:
+                controle.actif = False
+                controle.signaler("déplacements non autorisés, asservissement arrêté")
+            elif autorise_maintenant and not autorise_avant and not ASSERVISSEMENT_AU_DEMARRAGE:
+                controle.signaler("prêt, en attente de Start")
             autorise_avant = autorise_maintenant
             if controle.actif:
                 try:

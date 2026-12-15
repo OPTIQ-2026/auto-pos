@@ -27,7 +27,7 @@ Ensuite, ouvrez votre navigateur et accédez à l'adresse suivante :
 import threading
 import time
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 # Les dossiers contenant filtrage.py / camera_connection.py
@@ -150,6 +150,80 @@ class SimulatedCamera:
         self.source.close()
 
 
+class CameraShm:
+    """Images publiées dans la SHM par le programme "camera" (l'interface n'ouvre pas la caméra)."""
+    ATTENTE_S = 0.5
+    REGLAGES = {"exposure": "exposure_ms", "gain": "gain", "frame_rate": "frame_rate", "black_level": "black_level"}
+
+    def __init__(self):
+        self.frame_id = -1
+
+    def get_image(self):
+        """Image suivante, ou None si le programme camera ne publie rien."""
+        fin = time.time() + self.ATTENTE_S
+        while time.time() < fin:
+            if shm.get("frame_id") not in (-1, self.frame_id):
+                frame = shm.get("camera_frame")
+                self.frame_id = frame["frame_id"]
+                return frame["image"]
+            time.sleep(0.005)
+        return None
+
+    @staticmethod
+    def _regler(nom, valeur):
+        shm.set(nom, float(valeur))
+        return float(valeur)
+
+    def set_exposure(self, valeur):
+        return self._regler("exposure_ms", valeur)
+
+    def set_gain(self, valeur):
+        return self._regler("gain", valeur)
+
+    def set_frame_rate(self, valeur):
+        return self._regler("frame_rate", valeur)
+
+    def set_black_level(self, valeur):
+        return self._regler("black_level", valeur)
+
+    def close(self):
+        pass
+
+
+class StageShm:
+    """Platine pilotée par le programme "stepper" : l'interface lui envoie commande_stepper."""
+
+    @staticmethod
+    def etat():
+        """etat_asservissement publié par le stepper, {} s'il n'est pas lancé."""
+        return shm.get("etat_asservissement") or {}
+
+    def axe(self):
+        """Axe qui déplace la fibre dans l'image ("y" tant que l'étalonnage n'est pas fait)."""
+        return self.etat().get("axe") or "y"
+
+    def position(self):
+        positions = shm.get("current_position") if shm.get("connecte") else None
+        return positions[self.axe()] if positions else float("nan")
+
+    def commander(self, action, **parametres):
+        if not shm.get("connecte"):
+            raise RuntimeError("Platine non connectée : le programme stepper est-il lancé ?")
+        shm.set("commande_stepper", {"id": time.time(), "action": action, "axe": self.axe(), **parametres})
+
+    def home(self):
+        self.commander("home")
+
+    def move_abs(self, um):
+        self.commander("goto", um=float(um))
+
+    def move_rel(self, um):
+        self.commander("jog", um=float(um))
+
+    def close(self):
+        pass
+
+
 class NoSource:
     """Placeholder used when no camera or video can be opened: the GUI still starts (Image mode only)."""
 
@@ -173,6 +247,8 @@ class State:
     tilt_deg: float = float("nan")
     stage_um: float = float("nan")
     neural_y_px: float = float("nan")       # core height predicted by the neural network
+    fibre_fiable: bool = True               # False: values shown but not used for the control
+    coeur_fiable: bool = True
 
 
 class FiberController:
@@ -197,6 +273,7 @@ class FiberController:
         self.latest_jpeg = self._placeholder("Starting...")
 
         self.suivi = Suivi()                # tracking memory of filtrage.py
+        self._t_fin_mouvement = None        # last move seen in etat_stepper
         self._forget = False                # ask the loop to reset the tracking positions
         self._img_dirty = True              # draw the first frame (or the "Load an image" message)
         self._frame_id = -1                 # last image sent to the neural network
@@ -219,7 +296,7 @@ class FiberController:
         if mode == "Live" and isinstance(self.camera, NoSource):
             return False
         self.mode = mode
-        self.auto = False
+        self.stop()
         self._img_dirty = True
         self._forget = True
         return True
@@ -276,11 +353,16 @@ class FiberController:
     # --- automatic control ---
     def start(self):
         if self.mode == "Live":
+            if isinstance(self.stage, StageShm):    # le stepper fait l'asservissement
+                self.stage.commander("start")
+                return
             self._prev_err, self._worse = None, 0
             self.auto = True
 
     def stop(self):
         self.auto = False
+        if isinstance(self.stage, StageShm) and shm.get("connecte"):
+            self.stage.commander("stop")
 
     def close(self):
         self.auto = False
@@ -355,12 +437,25 @@ class FiberController:
             self.suivi.y_bas = None
             self.suivi.y_coeur = (None, None)
 
+        etat = shm.get("etat_stepper")
+        if etat and (etat["en_mouvement"] or etat["t_fin_mouvement"] != self._t_fin_mouvement):
+            self._t_fin_mouvement = etat["t_fin_mouvement"]
+            self._forget = True
+
+        depuis_shm = isinstance(self.camera, CameraShm)
         with self._hw_lock:
-            img = self._grab()
+            img = self.camera.get_image() if depuis_shm else self._grab()
             stage_um = self.stage.position()
+        if img is None:
+            self.latest_jpeg = self._placeholder("En attente de la camera")
+            self.state = State(status="Pas d'image : le programme camera est-il lancé ?")
+            return
 
         if bool(shm.get("predict_active")):
-            self._send_image_to_shm(img)
+            if depuis_shm:
+                self._frame_id = self.camera.frame_id
+            else:
+                self._send_image_to_shm(img)
             self._publish_neural(img, stage_um)
             return
         if not bool(shm.get("traitement_profil_active")):
@@ -431,6 +526,9 @@ class FiberController:
             self.state = State(status="No image loaded")
             return
         if bool(shm.get("predict_active")):
+            if shm.get("camera_running"):     # les deux images se mélangeraient dans la SHM
+                self._publish_raw(self.image, "Réseau sur une image : arrêter d'abord le programme camera", None)
+                return
             self._send_image_to_shm(self.image)
             self._publish_neural(self.image, None)
             return
@@ -453,12 +551,16 @@ class FiberController:
         ref = int(H / 2 * 0.5)                          # reference line = image centre
         cv2.line(vue, (0, ref), (int(W * 0.5), ref), (255, 150, 0), 1)
         ok, buf = cv2.imencode(".jpg", vue)
+        # affichage seulement : mêmes valeurs sans les seuils de fiabilité
+        brut = replace(m, haut_ok=True, bas_ok=True, coeur_ok=True)
         self.state = State(
             status=status,
-            error_um=err,
-            diameter_um=m.diametre_px * UM_PAR_PIXEL,
-            core_um=m.coeur_px * UM_PAR_PIXEL,
-            core_offset_um=m.decentrage_px * UM_PAR_PIXEL,
+            error_um=self._evaluate(brut, H)[1],
+            fibre_fiable=m.bas_ok,
+            coeur_fiable=m.coeur_ok,
+            diameter_um=brut.diametre_px * UM_PAR_PIXEL,
+            core_um=brut.coeur_px * UM_PAR_PIXEL,
+            core_offset_um=brut.decentrage_px * UM_PAR_PIXEL,
             tilt_deg=float(np.degrees(np.arctan(m.pente))),
             stage_um=float("nan") if stage_um is None else stage_um,
         )
@@ -710,7 +812,7 @@ class FiberGUI:
 
                     self.goto = ui.number(
                         "Position (µm)",
-                        value=12500,
+                        value=None if isinstance(self.ctrl.stage, StageShm) else 12500,
                         format="%.1f",
                     ).classes("w-full")
 
@@ -761,11 +863,16 @@ class FiberGUI:
 
                     with ui.row().classes("w-full"):
                         self.btn_start = ui.button(
-                            "Start", on_click=self.ctrl.start, color="positive"
+                            "Start", on_click=lambda: self._safe(self.ctrl.start), color="positive"
                         ).classes("flex-grow")
                         self.btn_stop = ui.button(
-                            "Stop", on_click=self.ctrl.stop, color="negative"
+                            "Stop", on_click=lambda: self._safe(self.ctrl.stop), color="negative"
                         ).classes("flex-grow")
+
+                    self.lbl_stepper = ui.label().classes("text-sm")
+                    if isinstance(self.ctrl.stage, StageShm):   # le stepper trouve le sens et vise la fibre
+                        self.target_toggle.set_enabled(False)
+                        self.invert.set_enabled(False)
 
         # Keep the three columns usable on smaller windows.
         ui.add_head_html("""
@@ -852,6 +959,9 @@ class FiberGUI:
         if not self.ctrl.movement_enabled:
             ui.notify("Activez d'abord les déplacements de la platine", type="warning")
             return
+        if self.goto.value is None:
+            ui.notify("Entrez d'abord une position", type="warning")
+            return
         # L'interface travaille en µm ; les coordonnées de la platine dans le SHM sont en mm.
         shm.set("CIBLE_Y", float(self.goto.value) / 1000.0)
         self._safe(self.ctrl.move_abs, self.goto.value)
@@ -880,6 +990,10 @@ class FiberGUI:
             return "—"
         return f"{value:{spec}} {unit}".strip()
 
+    def _mesure(self, value, spec, unit, fiable):
+        texte = self._fmt(value, spec, unit)
+        return texte if fiable or texte == "—" else f"{texte} (peu fiable)"
+
     @staticmethod
     def _texte_decalage():
         """Texte du décalage calculé par le filtrage (decalage, en mm dans la SHM)."""
@@ -896,6 +1010,10 @@ class FiberGUI:
         s = self.ctrl.state
         live = self.ctrl.mode == "Live"
         auto = self.ctrl.auto
+        if isinstance(self.ctrl.stage, StageShm):
+            etat = self.ctrl.stage.etat()
+            auto = bool(etat.get("actif"))
+            self.lbl_stepper.text = f"Stepper : {etat.get('message', 'non lancé')}"
 
         # camera and stage controls only in Live mode; manual stage moves not during automatic control
         for key, slider in self.cam_sliders.items():
@@ -906,21 +1024,27 @@ class FiberGUI:
         for el in (self.btn_minus, self.btn_plus, self.btn_go, self.btn_home, self.goto):
             el.set_enabled(live and self.ctrl.movement_enabled and not auto)
 
+        fibre_ok, coeur_ok = s.fibre_fiable, s.coeur_fiable
+        self.header_status.text = s.status
         self.lbl_status.text = f"Status: {s.status}"
-        self.lbl_error.text = f"Error: {self._fmt(s.error_um, '+.2f', 'µm')}"
+        if isinstance(self.ctrl.camera, CameraShm) and shm.get("camera_running"):
+            for key, nom in self.ctrl.camera.REGLAGES.items():
+                title, unit = self.cam_meta[key]
+                self.cam_labels[key].text = f"{title}: {shm.get(nom):.2f} {unit}".strip()
+        self.lbl_error.text = f"Error: {self._mesure(s.error_um, '+.2f', 'µm', fibre_ok)}"
         self.lbl_decalage.text = self._texte_decalage()
-        self.lbl_diameter.text = f"Fiber diameter: {self._fmt(s.diameter_um, '.1f', 'µm')}"
-        self.lbl_core.text = f"Core lines distance: {self._fmt(s.core_um, '.1f', 'µm')}"
-        self.lbl_offset.text = f"Core offset: {self._fmt(s.core_offset_um, '+.2f', 'µm')}"
+        self.lbl_diameter.text = f"Fiber diameter: {self._mesure(s.diameter_um, '.1f', 'µm', fibre_ok)}"
+        self.lbl_core.text = f"Core lines distance: {self._mesure(s.core_um, '.1f', 'µm', coeur_ok)}"
+        self.lbl_offset.text = f"Core offset: {self._mesure(s.core_offset_um, '+.2f', 'µm', fibre_ok and coeur_ok)}"
         self.lbl_tilt.text = f"Tilt: {self._fmt(s.tilt_deg, '+.2f', '°')}"
         self.lbl_stage.text = f"Stage: {self._fmt(s.stage_um, '.1f', 'µm')}"
         self.lbl_neural.text = f"Cœur prédit : y = {self._fmt(s.neural_y_px, '.1f', 'px')}"
-        if s.stage_um is not None and not np.isnan(s.stage_um):
+        if not isinstance(self.ctrl.stage, StageShm) and s.stage_um is not None and not np.isnan(s.stage_um):
             # POS_y est exprimée en mm dans la configuration SHM.
             shm.set("POS_y", float(s.stage_um) / 1000.0)
 
         if live:
-            err = None if np.isnan(s.error_um) else round(s.error_um, 2)
+            err = None if np.isnan(s.error_um) or not fibre_ok else round(s.error_um, 2)
             stg = None if np.isnan(s.stage_um) else round(s.stage_um, 2)
             self.err_hist.append(err)
             self.stage_hist.append(stg)
@@ -949,11 +1073,12 @@ class FiberGUI:
 # ===============================================================
 if __name__ in {"__main__", "__mp_main__"}:
     # Live source:
+    #   "shm":      Images du programme camera, platine du programme stepper (lancement par main.py)
     #   "filtrage": Il utilise les paramètres de vidéo de filtrage.py (None = caméra IDS)
     #   "camera":   Caméra IDS
     #   "video":    TEST_VIDEO
     #   "none":     Pas de source en direct, mode image uniquement
-    SOURCE = "filtrage"
+    SOURCE = "shm"
     TEST_VIDEO = "test-video-1.avi"   # utilisé uniquement avec SOURCE = "video"
     USE_STAGE = False                 # True: real Zaber stage, False: simulated stage
     STAGE_PORT = "COM6"               # on Linux: "/dev/ttyUSB0"
@@ -961,6 +1086,8 @@ if __name__ in {"__main__", "__mp_main__"}:
 
     def open_source():
         try:
+            if SOURCE == "shm":
+                return CameraShm()
             if SOURCE == "camera":
                 return ouvrir_source(None)
             if SOURCE == "video":
@@ -972,7 +1099,10 @@ if __name__ in {"__main__", "__mp_main__"}:
             print(f"Cannot open the live source ({ex}). Starting in Image mode only.")
             return NoSource()
 
-    stage = Stage(STAGE_PORT, axis=STAGE_AXIS) if USE_STAGE else FakeStage()
+    if SOURCE == "shm":
+        stage = StageShm()
+    else:
+        stage = Stage(STAGE_PORT, axis=STAGE_AXIS) if USE_STAGE else FakeStage()
     camera = open_source()
     if isinstance(camera, LecteurVideo) and not USE_STAGE:
         camera = SimulatedCamera(camera, stage)     # the video follows the simulated stage
