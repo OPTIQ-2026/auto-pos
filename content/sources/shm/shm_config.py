@@ -101,7 +101,7 @@ SHARED_VARIABLES = {
     },
 
     "decalage": {
-        "initial_value": 0.0,  # Centre de la fibre - centre de l'image, en mm (écrit par le filtrage).
+        "initial_value": None,  # Centre de la fibre - centre de l'image, en mm (écrit par le filtrage).
                                 # Positif : fibre trop basse. None : fibre non visible, ne pas bouger.
         "size": DEFAULT_SHM_SIZE,
     },

@@ -147,11 +147,12 @@ def vue_complete(image, I, mesure):
 
 
 class EnregistreurVideo:
-    """Vidéo .avi (MJPG) à VIDEO_FPS images/s : on écrit la dernière vue à chaque tic d'horloge."""
+    """Vidéo .avi (MJPG) à VIDEO_FPS images/s : on écrit la dernière vue à chaque tic d'horloge.
+    Le fichier est écrasé à chaque lancement : le renommer pour garder un essai."""
 
     def __init__(self):
         os.makedirs(DOSSIER_VIDEO, exist_ok=True)
-        self.chemin = os.path.join(DOSSIER_VIDEO, time.strftime("video_%Y%m%d_%H%M%S.avi"))
+        self.chemin = os.path.join(DOSSIER_VIDEO, "video_derniere.avi")
         self.video = None
         self.prochaine = None
 
