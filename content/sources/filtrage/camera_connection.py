@@ -124,8 +124,8 @@ def contraste(img, facteur):
 
 
 def appliquer_reglages(camera, reglages):
-    """Applique les réglages présents dans reglages (exposure, gain, frame_rate, black_level)."""
-    reglages_possibles = {"exposure": camera.set_exposure, "gain": camera.set_gain,
+    """Applique les réglages présents dans reglages (exposure_ms, gain, frame_rate, black_level)."""
+    reglages_possibles = {"exposure_ms": camera.set_exposure, "gain": camera.set_gain,
                           "frame_rate": camera.set_frame_rate, "black_level": camera.set_black_level}
     for nom, regler in reglages_possibles.items():
         if reglages.get(nom) is None:
@@ -135,6 +135,14 @@ def appliquer_reglages(camera, reglages):
             print(f"[camera] {nom} = {applique}", flush=True)
         except Exception as erreur:
             print(f"[camera] {nom} non appliqué : {erreur}", flush=True)
+
+
+def publier_reglages(camera, shm):
+    """Écrit les réglages réellement appliqués dans la SHM et les renvoie."""
+    reglages = {nom: getattr(camera, nom) for nom in ("exposure_ms", "gain", "frame_rate", "black_level")}
+    for nom, valeur in reglages.items():
+        shm.set(nom, valeur)
+    return reglages
 
 
 def diffuser_dans_shm():
@@ -160,7 +168,7 @@ def diffuser_dans_shm():
     La vidéo est relue en boucle pour que le système tourne en continu pendant les tests.
     """
     import filtrage_to_shm_header as shm
-    from filtrage import VIDEO, LecteurVideo, ouvrir_source
+    from filtrage import UM_PAR_PIXEL, VIDEO, LecteurVideo, ouvrir_source
 
     print("Lancement de la camera")
 
@@ -170,20 +178,23 @@ def diffuser_dans_shm():
     frame_id = 0
     dernier_id_camera = None
     nb_perdues = 0
-    dernier_reglage = shm.get("reglages_camera")["id"]
+    reglages = {} if est_video else publier_reglages(source, shm)
     prochain_test_reglages = 0.0
     try:
         source.start()
-        shm.set("camera_state", True)
+        shm.set("camera_connecter", True)
+        shm.set("camera_running", True)
+        shm.set("um_per_pixel", UM_PAR_PIXEL)
 
         while True:
             # réglages demandés par l'interface (lus 3 fois par seconde)
             if not est_video and time.time() >= prochain_test_reglages:
                 prochain_test_reglages = time.time() + 0.3
-                reglages = shm.get("reglages_camera")
-                if reglages["id"] != dernier_reglage:
-                    dernier_reglage = reglages["id"]
-                    appliquer_reglages(source, reglages)
+                demandes = {nom: shm.get(nom) for nom in reglages}
+                demandes = {nom: v for nom, v in demandes.items() if v != reglages[nom]}
+                if demandes:
+                    appliquer_reglages(source, demandes)
+                    reglages = publier_reglages(source, shm)
 
             img, infos = source.get_image_horodatee()
             t_reception = time.time()
@@ -220,6 +231,9 @@ def diffuser_dans_shm():
                 "image": img,
             })
             shm.set("frame_id", frame_id)
+            if frame_id == 0:
+                shm.set("image_height", img.shape[0])
+                shm.set("image_width", img.shape[1])
             frame_id += 1
 
             if est_video:
@@ -227,7 +241,8 @@ def diffuser_dans_shm():
 
     finally:
         try:
-            shm.set("camera_state", False)
+            shm.set("camera_running", False)
+            shm.set("camera_connecter", False)
         except Exception:
             pass
         source.close()
