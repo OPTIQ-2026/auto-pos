@@ -2,9 +2,11 @@
 Mesure du diamètre d'une fibre optique avec la caméra IDS ou une vidéo .avi.
 
 Aspect des bords (ASPECT_BORDS) :
-    "marches" (caméra du banc) : fond clair, chaque bord est une marche nette (clair -> sombre
-              en haut, sombre -> clair en bas). On cherche les bords sur la dérivée du profil.
-    "lignes"  (vidéo test) : le bord haut est une ligne claire, le bord bas une ligne sombre.
+
+- "marches" (caméra du banc) : fond clair, chaque bord est une marche nette (clair -> sombre
+  en haut, sombre -> clair en bas). On cherche les bords sur la dérivée du profil.
+- "lignes" (vidéo test) : le bord haut est une ligne claire, le bord bas une ligne sombre.
+
 Dans les deux cas le cœur donne deux lignes sombres plus faibles au milieu (cherchées sur le DoG).
 
 Pour chaque image :
