@@ -926,7 +926,10 @@ class FiberGUI:
 
         self.lbl_status.text = f"Status: {s.status}"
         self.lbl_error.text = f"Error: {self._fmt(s.error_um, '+.2f', 'µm')}"
-        self.lbl_diameter.text = f"Fiber diameter: {self._fmt(s.diameter_um, '.1f', 'µm')}"
+        # self.lbl_diameter.text = f"Decalage: {self._fmt(s.diameter_um, '.1f', 'µm')}"
+        self.lbl_diameter.text = f"Decalage: {self._fmt(shm.get('decalage'), '.1f', 'µm')}"
+        print(shm.get('decalage'))
+
         self.lbl_core.text = f"Core lines distance: {self._fmt(s.core_um, '.1f', 'µm')}"
         self.lbl_offset.text = f"Core offset: {self._fmt(s.core_offset_um, '+.2f', 'µm')}"
         self.lbl_tilt.text = f"Tilt: {self._fmt(s.tilt_deg, '+.2f', '°')}"

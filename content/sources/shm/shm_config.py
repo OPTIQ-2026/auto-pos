@@ -101,9 +101,14 @@ SHARED_VARIABLES = {
     },
 
     "decalage": {
-        "initial_value": 0.0,  # Contour détecté de la fibre sous forme de calcul
-                                    # qu'on pourra superposer si désiré dans l'interface.
-        "size":  DEFAULT_SHM_SIZE,
+        "initial_value": None,  # Centre de la fibre - centre de l'image, en mm (écrit par le filtrage).
+                                # Positif : fibre trop basse. None : fibre non visible, ne pas bouger.
+        "size": DEFAULT_SHM_SIZE,
+    },
+
+    "t_decalage": {
+        "initial_value": None,  # Heure de capture (time.time()) de l'image qui a donné decalage.
+        "size": 1024,
     },
 
 
