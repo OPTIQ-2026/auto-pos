@@ -1,54 +1,30 @@
-import interface_to_shm_header as shm
+"""Suivi de la fibre avec tare, à lancer avec le processus reseau.
+
+La caméra IDS fournit des images en niveaux de gris. Le mode Profil permet
+l'asservissement. Le mode Réseau mesure le déplacement par rapport à la tare.
+L'interface NiceGUI est accessible sur http://localhost:8080.
+"""
+
 import sys
-from pathlib import Path
-
-QUI = Path(__file__).resolve().parent                # Le dossier contenant ce fichier (interface)
-sys.path.append(str(QUI.parent / "filtrage"))        # Le dossier contenant filtrage.py (qui contient la détection de la fibre)
-sys.path.append(str(QUI.parent / "camera"))          # Le dossier contenant camera_connection.py (qui contient la caméra Peak)
-sys.path.append(str(QUI.parent / "stepper"))         # Le dossier contenant stage.py
-
-from filtrage import (FENETRE_SUIVI_BAS, UM_PAR_PIXEL, VIDEO, LecteurVideo, Suivi,
-                      dessiner_vue, mesurer_image, ouvrir_source)
-
-"""
-Ce programme fournit une interface graphique pour le positionnement automatique d'une fibre optique à l'aide 
-d'une caméra IDS et d'une platine Zaber, avec un centrage en boucle fermée. L'interface est construite avec NiceGUI.
-
-La détection vient de filtrage.py, la caméra de camera_connection.py (CameraPeak, via filtrage.ouvrir_source).
-Pour exécuter le programme, utilisez la commande suivante :
-
-    python main_interface.py
-
-Ensuite, ouvrez votre navigateur et accédez à l'adresse suivante :
-    http://localhost:8080
-"""
-
-
 import threading
 import time
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
-# Les dossiers contenant filtrage.py / camera_connection.py
-# Les chemins sont relatifs à ce fichier, e.g. "../filtrage".
-EXTRA_FOLDERS = [
-    # "../filtrage",
-    # "../camera",
-]
-
-HERE = Path(__file__).resolve().parent
-for _folder in EXTRA_FOLDERS:
-    sys.path.append(str((HERE / _folder).resolve()))
-
 import cv2
 import numpy as np
 from fastapi.responses import StreamingResponse
 from nicegui import app, ui
 
+SOURCES = Path(__file__).resolve().parents[1]
+if str(SOURCES) not in sys.path:
+    sys.path.append(str(SOURCES))
+sys.path.insert(0, str(SOURCES / "filtrage"))
+
+import interface_to_shm_header as shm
 from filtrage import (FENETRE_SUIVI_BAS, UM_PAR_PIXEL, VIDEO, LecteurVideo, Suivi,
                       dessiner_vue, mesurer_image, ouvrir_source)
-
 
 
 class Stage:
@@ -190,7 +166,7 @@ class FiberController:
         self.mode = "Image" if isinstance(camera, NoSource) else "Live"   # "Live" or "Image"
         self.auto = False                   # automatic centering on/off
         self.movement_enabled = False       # autorisation générale des déplacements via l'interface
-        self.target = "Fiber center"        # "Fiber center" or "Core center"
+        self.target = "Fiber center"
         self.direction = 1                  # +1: moving the stage by +x moves the fiber down in the image
         self.image = None                   # uploaded image (grayscale)
         self.state = State()
@@ -199,7 +175,11 @@ class FiberController:
         self.suivi = Suivi()                # tracking memory of filtrage.py
         self._forget = False                # ask the loop to reset the tracking positions
         self._img_dirty = True              # draw the first frame (or the "Load an image" message)
-        self._frame_id = -1                 # last image sent to the neural network
+        self._frame_id = -1
+        self._first_neural_id = 0
+        self._send_condition = threading.Condition()
+        self._pending_frame = None
+        self._send_error = None
         self.neural_zero_px = None          # reference in native image pixels
         self._neural_waiting = False        # Image mode: no prediction yet for this image
         self._last_control = 0.0
@@ -211,6 +191,8 @@ class FiberController:
 
         if hasattr(self.camera, "start"):
             self.camera.start()
+        self._sender = threading.Thread(target=self._send_loop, daemon=True)
+        self._sender.start()
         self._thread = threading.Thread(target=self._loop, daemon=True)
         self._thread.start()
 
@@ -221,6 +203,7 @@ class FiberController:
             return False
         if mode != self.mode:
             self.neural_zero_px = None
+            self.reset_prediction()
         self.mode = mode
         self.auto = False
         self._img_dirty = True
@@ -233,6 +216,14 @@ class FiberController:
 
     def redraw(self):
         self._img_dirty = True
+
+    def reset_prediction(self):
+        """Écarte les résultats de la source ou du mode précédent, même en transit."""
+        with self._send_condition:
+            self._first_neural_id = self._frame_id + 1
+            self._pending_frame = None
+        self.state.neural_y_px = float("nan")
+        self._neural_waiting = False
 
     def tare_neural(self):
         """Use the last displayed valid core prediction as the displacement zero."""
@@ -247,6 +238,7 @@ class FiberController:
         img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_GRAYSCALE)
         if img is None:
             return False
+        self.reset_prediction()
         self.image = img
         self._img_dirty = True
         return True
@@ -287,7 +279,8 @@ class FiberController:
 
     # --- automatic control ---
     def start(self):
-        if self.mode == "Live":
+        if (self.mode == "Live" and self.movement_enabled
+                and shm.get("traitement_profil_active") and not shm.get("predict_active")):
             self._prev_err, self._worse = None, 0
             self.auto = True
 
@@ -297,7 +290,10 @@ class FiberController:
     def close(self):
         self.auto = False
         self._alive = False
+        with self._send_condition:
+            self._send_condition.notify()
         self._thread.join(timeout=3)
+        self._sender.join(timeout=1)
         for device in (self.camera, self.stage):
             try:
                 device.close()
@@ -336,20 +332,64 @@ class FiberController:
         return img
 
     def _send_image_to_shm(self, img):
-        """Publie une image pour le réseau : d'abord camera_frame, puis son numéro frame_id."""
-        self._frame_id += 1
-        shm.set("camera_frame", {"frame_id": self._frame_id, "t_capture": time.time(), "image": img})
-        shm.set("image_width", int(img.shape[1]))
-        shm.set("image_height", int(img.shape[0]))
-        shm.set("is_image_ready", True)
-        shm.set("frame_id", self._frame_id)
+        """Garde uniquement la trame la plus récente si l'écriture SHM prend du retard."""
+        with self._send_condition:
+            self._frame_id += 1
+            self._pending_frame = {
+                "frame_id": self._frame_id, "t_capture": time.time(), "image": img,
+            }
+            self._send_condition.notify()
+
+    def _send_loop(self):
+        """Une écriture bloquée ne doit pas figer la caméra ni le flux JPEG."""
+        last_shape = None
+        while self._alive:
+            with self._send_condition:
+                self._send_condition.wait_for(lambda: self._pending_frame is not None or not self._alive)
+                if not self._alive:
+                    return
+                frame = self._pending_frame
+                self._pending_frame = None
+
+            try:
+                shape = frame["image"].shape
+                shm.set("camera_frame", frame)
+                if frame["frame_id"] < self._first_neural_id or not self._alive:
+                    continue
+                if shape != last_shape:
+                    shm.set("image_width", int(shape[1]))
+                    shm.set("image_height", int(shape[0]))
+                    last_shape = shape
+                shm.set("is_image_ready", True)
+                # Le réseau ne lit la trame qu'après publication de son numéro.
+                shm.set("frame_id", frame["frame_id"])
+                self._send_error = None
+            except Exception as ex:
+                self._send_error = (frame["frame_id"], str(ex))
 
     def _publish_neural(self, img, stage_um):
         """Affiche l'image avec la dernière prédiction du réseau (prediction_fibre)."""
-        prediction = shm.get("prediction_fibre")
+        error = self._send_error
+        if error is not None and error[0] >= self._first_neural_id:
+            self._neural_waiting = error[0] < self._frame_id
+            self._publish_raw(img, f"Envoi au réseau impossible : {error[1]}", stage_um)
+            return
+
         max_lag = self.NEURAL_MAX_LAG if self.mode == "Live" else 0
-        self._neural_waiting = (prediction is None
-                                or not 0 <= self._frame_id - prediction["frame_id"] <= max_lag)
+        oldest = max(self._first_neural_id, self._frame_id - max_lag)
+        try:
+            prediction = shm.get("prediction_fibre")
+            self._neural_waiting = (prediction is None
+                                    or not oldest <= prediction["frame_id"] <= self._frame_id)
+            if not self._neural_waiting and not prediction["error"]:
+                y = prediction["fiber_center"]
+                if not np.isfinite(y) or not 0 <= y < img.shape[0]:
+                    raise ValueError("Position du cœur hors image ou non finie")
+        except Exception as ex:
+            self._neural_waiting = False
+            self._publish_raw(img, f"Prédiction illisible : {ex}", stage_um)
+            return
+
         y_px = float("nan")
         if self._neural_waiting:
             status = "En attente du réseau (est-il lancé ?)"
@@ -372,7 +412,11 @@ class FiberController:
             stage_um = self.stage.position()
 
         if bool(shm.get("predict_active")):
-            self._send_image_to_shm(img)
+            try:
+                self._send_image_to_shm(img)
+            except Exception as ex:
+                self._publish_raw(img, f"Envoi au réseau impossible : {ex}", stage_um)
+                return
             self._publish_neural(img, stage_um)
             return
         if not bool(shm.get("traitement_profil_active")):
@@ -428,6 +472,8 @@ class FiberController:
         step = float(np.clip(-self.direction * self.kp * err, -self.max_step, self.max_step))
         try:
             with self._hw_lock:
+                if not self.auto or not self.movement_enabled or self.mode != "Live":
+                    return "Stopped"
                 self.stage.move_rel(step)
         except Exception as ex:
             self.auto = False
@@ -443,7 +489,11 @@ class FiberController:
             self.state = State(status="No image loaded")
             return
         if bool(shm.get("predict_active")):
-            self._send_image_to_shm(self.image)
+            try:
+                self._send_image_to_shm(self.image)
+            except Exception as ex:
+                self._publish_raw(self.image, f"Envoi au réseau impossible : {ex}", None)
+                return
             self._publish_neural(self.image, None)
             return
         if not bool(shm.get("traitement_profil_active")):
@@ -533,10 +583,14 @@ class FiberGUI:
         @app.get("/video")
         def video():
             def frames():
+                previous = None
                 while True:
+                    jpeg = controller.latest_jpeg
                     yield (b"--frame\r\nContent-Type: image/jpeg\r\n\r\n"
-                           + controller.latest_jpeg + b"\r\n")
-                    time.sleep(0.03)
+                           + jpeg + b"\r\n")
+                    # Une image fixe demande moins de bande passante que le direct.
+                    time.sleep(0.2 if controller.mode == "Image" and jpeg is previous else 0.03)
+                    previous = jpeg
 
             return StreamingResponse(
                 frames(), media_type="multipart/x-mixed-replace; boundary=frame"
@@ -749,16 +803,11 @@ class FiberGUI:
                         # En cas d'état incohérent au démarrage, priorité au mode profil.
                         neural_active = False
                         shm.set("predict_active", False)
-                    self.profile_enable = ui.switch(
-                        "Traitement par profil",
-                        value=profile_active,
-                        on_change=self.on_profile_enable,
-                    )
-                    self.neural_enable = ui.switch(
-                        "Traitement neuronal",
-                        value=neural_active,
-                        on_change=self.on_neural_enable,
-                    )
+                    self.mode_traitement = ui.toggle(
+                        ["Profil", "Réseau", "Aucun"],
+                        value="Profil" if profile_active else ("Réseau" if neural_active else "Aucun"),
+                        on_change=self.on_mode_traitement,
+                    ).props("dense no-caps")
                     self.lbl_neural = ui.label().classes("text-sm")
                     self.btn_tare = ui.button("Mettre le cœur à zéro", on_click=self.on_neural_tare)
                     self.btn_tare.disable()
@@ -810,6 +859,7 @@ class FiberGUI:
         </style>
         """)
 
+        self.refresh()
         ui.timer(0.2, self.refresh)
         ui.timer(0.5, self.update_plot)
 
@@ -821,6 +871,7 @@ class FiberGUI:
             return
         self.err_hist.clear()
         self.stage_hist.clear()
+        self.refresh()
 
     async def on_upload(self, e):
         if hasattr(e, "file"):                  # recent NiceGUI
@@ -828,6 +879,7 @@ class FiberGUI:
         else:                                   # older NiceGUI
             data = e.content.read()
         if self.ctrl.load_image_bytes(data):
+            self.btn_tare.disable()
             self.mode_toggle.value = "Image"
         else:
             ui.notify("Cannot read this image", type="negative")
@@ -846,31 +898,24 @@ class FiberGUI:
         shm.set("platine_active", enabled)
         if not enabled:
             self.ctrl.stop()
-
-    def on_profile_enable(self, e):
-        enabled = bool(e.value)
-        shm.set("traitement_profil_active", enabled)
-        if enabled:
-            self.neural_enable.value = False
-            shm.set("predict_active", False)
-        self.ctrl.redraw()
+        self.refresh()
 
     def on_neural_tare(self):
         if not self.ctrl.tare_neural():
             ui.notify("Attends une prédiction valide pour faire le zéro.", type="warning")
         self.refresh()
 
-    def on_neural_enable(self, e):
-        enabled = bool(e.value)
-        if enabled:
-            import faulthandler
-            faulthandler.dump_traceback_later(5)
-            
-        shm.set("predict_active", enabled)
-        if enabled:
-            self.profile_enable.value = False
-            shm.set("traitement_profil_active", False)
+    def on_mode_traitement(self, e):
+        self.ctrl.stop()
+        shm.set("traitement_profil_active", False)
+        shm.set("predict_active", False)
+        self.ctrl.reset_prediction()
+        if e.value == "Profil":
+            shm.set("traitement_profil_active", True)
+        elif e.value == "Réseau":
+            shm.set("predict_active", True)
         self.ctrl.redraw()
+        self.refresh()
 
     # --- callbacks: stage ---
     def on_jog(self, direction):
@@ -896,7 +941,7 @@ class FiberGUI:
 
     # --- callbacks: control options ---
     def on_target(self, e):
-        self.ctrl.set_target(e.value)
+        self.ctrl.set_target("Core center" if e.value == "Centre du cœur" else "Fiber center")
 
     def on_invert(self, e):
         self.ctrl.direction = -1 if e.value else 1
@@ -916,12 +961,15 @@ class FiberGUI:
         # camera and stage controls only in Live mode; manual stage moves not during automatic control
         for key, slider in self.cam_sliders.items():
             slider.set_enabled(live and self.ctrl.has_camera_setting(key))
-        for el in (self.btn_start, self.btn_stop):
-            el.set_enabled(live and self.ctrl.movement_enabled)
+        self.btn_start.set_enabled(
+            live and self.ctrl.movement_enabled and self.mode_traitement.value == "Profil"
+        )
+        self.btn_stop.set_enabled(live and self.ctrl.movement_enabled)
         self.step.set_enabled(live and self.ctrl.movement_enabled and not auto)
         for el in (self.btn_minus, self.btn_plus, self.btn_go, self.btn_home, self.goto):
             el.set_enabled(live and self.ctrl.movement_enabled and not auto)
 
+        self.header_status.text = "Asservissement actif" if auto else "Asservissement arrêté"
         self.lbl_status.text = f"Status: {s.status}"
         self.lbl_error.text = f"Error: {self._fmt(s.error_um, '+.2f', 'µm')}"
         self.lbl_diameter.text = f"Fiber diameter: {self._fmt(s.diameter_um, '.1f', 'µm')}"
@@ -930,9 +978,9 @@ class FiberGUI:
         self.lbl_tilt.text = f"Tilt: {self._fmt(s.tilt_deg, '+.2f', '°')}"
         self.lbl_stage.text = f"Stage: {self._fmt(s.stage_um, '.1f', 'µm')}"
         self.lbl_neural.text = f"Cœur prédit : y = {self._fmt(s.neural_y_px, '.1f', 'px')}"
-        valide = bool(self.neural_enable.value) and np.isfinite(s.neural_y_px)
+        valide = (self.mode_traitement.value == "Réseau") and np.isfinite(s.neural_y_px)
         zero = self.ctrl.neural_zero_px
-        self.btn_tare.set_enabled(valide)
+        self.btn_tare.set_enabled(bool(valide))
         self.lbl_delta_neural.text = (
             f"Déplacement du cœur : {s.neural_y_px - zero:+.1f} px"
             if valide and zero is not None else "Déplacement du cœur : —"
