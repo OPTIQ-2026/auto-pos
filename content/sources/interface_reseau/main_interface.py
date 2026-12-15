@@ -46,6 +46,8 @@ import numpy as np
 from fastapi.responses import StreamingResponse
 from nicegui import app, ui
 
+import capture
+
 from filtrage import (FENETRE_SUIVI_BAS, UM_PAR_PIXEL, VIDEO, LecteurVideo, Suivi,
                       dessiner_vue, mesurer_image, ouvrir_source)
 
@@ -663,6 +665,8 @@ class FiberGUI:
                         on_upload=self.on_upload,
                     ).props("accept=image/*").classes("w-full")
 
+                capture.carte(self.ctrl.enregistreur)
+
                 # Les différents réglages de la caméra sont visibles seulement si la caméra est disponible (mode Live)
                 # Le gain, l'exposition, le contraste, la fréquence d'acquisition et le niveau noir sont réglables.
                 
@@ -1064,6 +1068,8 @@ class FiberGUI:
     def run(cls, controller, port=8080):
         """Une seule caméra et un seul contrôleur, même si la page est ouverte plusieurs fois."""
         cls.register_video_route(controller)
+        controller.enregistreur = capture.Enregistreur(controller)
+        app.on_shutdown(controller.enregistreur.arreter)
         app.on_shutdown(controller.close)       # release camera and stage when the app stops
         ui.run(lambda: cls(controller), port=port, title="Fiber auto-positioning", reload=False)
 
